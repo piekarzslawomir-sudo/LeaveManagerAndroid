@@ -38,6 +38,7 @@ fun AdminHomeScreen(email: String, onLogout: () -> Unit) {
     var managerMenuExpanded by remember { mutableStateOf(false) }
     var message by remember { mutableStateOf("") }
     var messageIsError by remember { mutableStateOf(false) }
+    var pendingActiveChange by remember { mutableStateOf<Pair<AdminEmployee, Boolean>?>(null) }
 
     fun loadEmployees() {
         loading = true
@@ -177,6 +178,15 @@ fun AdminHomeScreen(email: String, onLogout: () -> Unit) {
             }
             OutlinedTextField(annualLimit, { annualLimit = it }, label = { Text("Roczny limit dni") }, modifier = Modifier.fillMaxWidth(), singleLine = true, enabled = !saving)
             Spacer(Modifier.height(12.dp))
+            val existingEmployee = employees.firstOrNull { it.uid == uid }
+            if (existingEmployee != null) {
+                OutlinedButton(
+                    onClick = { pendingActiveChange = existingEmployee to !existingEmployee.active },
+                    enabled = !saving,
+                    modifier = Modifier.fillMaxWidth()
+                ) { Text(if (existingEmployee.active) "Dezaktywuj konto" else "Aktywuj konto") }
+                Spacer(Modifier.height(8.dp))
+            }
             Button(onClick = { saveEmployee() }, enabled = !saving, modifier = Modifier.fillMaxWidth()) {
                 if (saving) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp) else Text("Zapisz profil i uprawnienia")
             }
@@ -202,6 +212,7 @@ fun AdminHomeScreen(email: String, onLogout: () -> Unit) {
                                         color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelMedium)
                                 }
                                 if (employee.department.isNotBlank()) Text(employee.department, style = MaterialTheme.typography.bodySmall)
+                                Text(if (employee.active) "Konto aktywne" else "KONTO NIEAKTYWNE", color = if (employee.active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error, style = MaterialTheme.typography.labelMedium)
                                 Text("Saldo: ${employee.availableDays} dni • wykorzystano: ${employee.usedDays} / ${employee.annualLimit}")
                                 Text("UID: ${employee.uid}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 if (employee.managerUid.isNotBlank()) Text("Kierownik UID: ${employee.managerUid}", style = MaterialTheme.typography.labelSmall)
@@ -233,10 +244,47 @@ fun AdminHomeScreen(email: String, onLogout: () -> Unit) {
             }
         }
     }
+    pendingActiveChange?.let { (employee, nextActive) ->
+        AlertDialog(
+            onDismissRequest = { if (!saving) pendingActiveChange = null },
+            title = { Text(if (nextActive) "Aktywować konto?" else "Dezaktywować konto?") },
+            text = {
+                Text(
+                    if (nextActive) "Konto ${employee.displayName} zostanie ponownie włączone w Firebase Authentication."
+                    else "Konto ${employee.displayName} zostanie zablokowane w Firebase Authentication. Historia wniosków i saldo pozostaną zachowane. Oczekujące wnioski oraz aktywni podwładni kierownika blokują dezaktywację."
+                )
+            },
+            confirmButton = {
+                TextButton(enabled = !saving, onClick = {
+                    saving = true
+                    functions.getHttpsCallable("setEmployeeActive").call(
+                        mapOf("uid" to employee.uid, "active" to nextActive)
+                    ).addOnSuccessListener {
+                        saving = false
+                        pendingActiveChange = null
+                        editing = false
+                        message = if (nextActive) "Konto zostało aktywowane." else "Konto zostało dezaktywowane."
+                        messageIsError = false
+                        loadEmployees()
+                    }.addOnFailureListener { error ->
+                        saving = false
+                        pendingActiveChange = null
+                        message = error.localizedMessage ?: "Nie udało się zmienić statusu konta."
+                        messageIsError = true
+                    }
+                }) { Text(if (nextActive) "Aktywuj" else "Dezaktywuj") }
+            },
+            dismissButton = {
+                TextButton(enabled = !saving, onClick = { pendingActiveChange = null }) { Text("Anuluj") }
+            }
+        )
+    }
 }
 
 private fun auditActionLabel(action: String): String = when (action) {
     "employee_profile_saved" -> "Zapisano profil pracownika"
+    "employee_deactivated" -> "Dezaktywowano konto pracownika"
+    "employee_reactivated" -> "Aktywowano konto pracownika"
     "leave_request_submitted" -> "Złożono wniosek urlopowy"
     "leave_request_approved" -> "Zatwierdzono wniosek urlopowy"
     "leave_request_rejected" -> "Odrzucono wniosek urlopowy"
