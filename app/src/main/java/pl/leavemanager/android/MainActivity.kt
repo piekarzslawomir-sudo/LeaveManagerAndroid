@@ -13,6 +13,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
+import com.google.firebase.auth.FirebaseAuth
 import java.time.LocalDate
 
 class MainActivity : ComponentActivity() {
@@ -32,46 +33,147 @@ private data class LeaveItem(
 
 @Composable
 fun LeaveManagerApp() {
+    val auth = remember { FirebaseAuth.getInstance() }
     var demoMode by remember { mutableStateOf(false) }
+    var signedInEmail by remember { mutableStateOf(auth.currentUser?.email) }
     var email by remember { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
+    var isRegisterMode by remember { mutableStateOf(false) }
+    var loading by remember { mutableStateOf(false) }
+    var message by remember { mutableStateOf("") }
+    var messageIsError by remember { mutableStateOf(false) }
 
     MaterialTheme {
         Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
-            if (demoMode) {
-                LeaveDashboard(onLogout = { demoMode = false })
-            } else {
-                Column(
-                    Modifier.fillMaxSize().padding(24.dp),
-                    verticalArrangement = Arrangement.Center,
-                    horizontalAlignment = Alignment.CenterHorizontally
-                ) {
-                    Text("Leave Manager", style = MaterialTheme.typography.headlineLarge, fontWeight = FontWeight.Bold)
-                    Spacer(Modifier.height(8.dp))
-                    Text("Zarządzanie urlopami pracowników")
-                    Spacer(Modifier.height(28.dp))
-                    OutlinedTextField(
-                        value = email, onValueChange = { email = it },
-                        label = { Text("Adres e-mail") }, modifier = Modifier.fillMaxWidth(),
-                        singleLine = true
-                    )
-                    Spacer(Modifier.height(12.dp))
-                    OutlinedTextField(
-                        value = password, onValueChange = { password = it },
-                        label = { Text("Hasło") }, visualTransformation = PasswordVisualTransformation(),
-                        modifier = Modifier.fillMaxWidth(), singleLine = true
-                    )
-                    Spacer(Modifier.height(16.dp))
-                    Text(
-                        "Logowanie i rejestracja zostaną uruchomione po skonfigurowaniu Firebase.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    Spacer(Modifier.height(16.dp))
-                    Button(onClick = { demoMode = true }, modifier = Modifier.fillMaxWidth()) {
-                        Text("Otwórz podgląd demonstracyjny")
+            when {
+                demoMode -> LeaveDashboard(onLogout = { demoMode = false })
+                signedInEmail != null -> {
+                    Column(
+                        Modifier.fillMaxSize().padding(24.dp),
+                        verticalArrangement = Arrangement.Center,
+                        horizontalAlignment = Alignment.CenterHorizontally
+                    ) {
+                        Text("Leave Manager", style = MaterialTheme.typography.headlineLarge, fontWeight = FontWeight.Bold)
+                        Spacer(Modifier.height(16.dp))
+                        Text("Zalogowano jako", style = MaterialTheme.typography.labelLarge)
+                        Text(signedInEmail.orEmpty(), style = MaterialTheme.typography.titleMedium)
+                        Spacer(Modifier.height(12.dp))
+                        Text(
+                            "Uwierzytelnianie Firebase działa. Profil pracownika, role i wnioski zostaną udostępnione po podłączeniu danych firmy.",
+                            style = MaterialTheme.typography.bodyMedium
+                        )
+                        Spacer(Modifier.height(20.dp))
+                        Button(onClick = {
+                            auth.signOut()
+                            signedInEmail = null
+                            password = ""
+                            message = ""
+                        }, modifier = Modifier.fillMaxWidth()) { Text("Wyloguj") }
                     }
-                    TextButton(onClick = { password = "" }) { Text("Wyczyść hasło") }
+                }
+                else -> {
+                    Column(
+                        Modifier.fillMaxSize().padding(24.dp),
+                        verticalArrangement = Arrangement.Center,
+                        horizontalAlignment = Alignment.CenterHorizontally
+                    ) {
+                        Text("Leave Manager", style = MaterialTheme.typography.headlineLarge, fontWeight = FontWeight.Bold)
+                        Spacer(Modifier.height(8.dp))
+                        Text("Zarządzanie urlopami pracowników")
+                        Spacer(Modifier.height(24.dp))
+                        Text(
+                            if (isRegisterMode) "Utwórz konto" else "Zaloguj się",
+                            style = MaterialTheme.typography.titleLarge,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                        Spacer(Modifier.height(12.dp))
+                        OutlinedTextField(
+                            value = email, onValueChange = { email = it; message = "" },
+                            label = { Text("Adres e-mail") }, modifier = Modifier.fillMaxWidth(),
+                            singleLine = true, enabled = !loading
+                        )
+                        Spacer(Modifier.height(10.dp))
+                        OutlinedTextField(
+                            value = password, onValueChange = { password = it; message = "" },
+                            label = { Text("Hasło") }, visualTransformation = PasswordVisualTransformation(),
+                            modifier = Modifier.fillMaxWidth(), singleLine = true, enabled = !loading
+                        )
+                        if (isRegisterMode) {
+                            Spacer(Modifier.height(6.dp))
+                            Text("Hasło musi mieć co najmniej 6 znaków.", style = MaterialTheme.typography.labelSmall)
+                        }
+                        if (message.isNotBlank()) {
+                            Spacer(Modifier.height(10.dp))
+                            Text(
+                                message,
+                                color = if (messageIsError) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,
+                                style = MaterialTheme.typography.bodySmall
+                            )
+                        }
+                        Spacer(Modifier.height(16.dp))
+                        Button(
+                            enabled = !loading,
+                            onClick = {
+                                val normalizedEmail = email.trim()
+                                when {
+                                    normalizedEmail.isBlank() || !android.util.Patterns.EMAIL_ADDRESS.matcher(normalizedEmail).matches() -> {
+                                        message = "Wpisz poprawny adres e-mail."
+                                        messageIsError = true
+                                    }
+                                    password.length < 6 -> {
+                                        message = "Hasło musi mieć co najmniej 6 znaków."
+                                        messageIsError = true
+                                    }
+                                    else -> {
+                                        loading = true
+                                        message = ""
+                                        val task = if (isRegisterMode) {
+                                            auth.createUserWithEmailAndPassword(normalizedEmail, password)
+                                        } else {
+                                            auth.signInWithEmailAndPassword(normalizedEmail, password)
+                                        }
+                                        task.addOnCompleteListener { result ->
+                                            loading = false
+                                            if (result.isSuccessful) {
+                                                signedInEmail = result.result?.user?.email ?: normalizedEmail
+                                                message = ""
+                                                password = ""
+                                            } else {
+                                                message = when {
+                                                    isRegisterMode -> "Nie udało się utworzyć konta. Sprawdź, czy e-mail nie jest już zarejestrowany i czy logowanie E-mail/hasło jest włączone w Firebase."
+                                                    else -> "Nie udało się zalogować. Sprawdź e-mail i hasło."
+                                                }
+                                                messageIsError = true
+                                            }
+                                        }
+                                    }
+                                }
+                            },
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            if (loading) CircularProgressIndicator(
+                                modifier = Modifier.size(18.dp),
+                                strokeWidth = 2.dp,
+                                color = MaterialTheme.colorScheme.onPrimary
+                            ) else Text(if (isRegisterMode) "Zarejestruj konto" else "Zaloguj")
+                        }
+                        TextButton(
+                            enabled = !loading,
+                            onClick = {
+                                isRegisterMode = !isRegisterMode
+                                message = ""
+                            }
+                        ) {
+                            Text(if (isRegisterMode) "Mam już konto – logowanie" else "Nie mam konta – rejestracja")
+                        }
+                        HorizontalDivider(Modifier.padding(vertical = 8.dp))
+                        Text("Podgląd bez logowania", style = MaterialTheme.typography.labelMedium)
+                        OutlinedButton(
+                            enabled = !loading,
+                            onClick = { demoMode = true },
+                            modifier = Modifier.fillMaxWidth()
+                        ) { Text("Otwórz tryb demonstracyjny") }
+                    }
                 }
             }
         }
@@ -94,17 +196,17 @@ private fun LeaveDashboard(onLogout: () -> Unit) {
                 Text("Moje urlopy", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
                 Text("Tryb demonstracyjny", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
             }
-            TextButton(onClick = onLogout) { Text("Wyloguj") }
+            TextButton(onClick = onLogout) { Text("Wyjdź z demo") }
         }
         Spacer(Modifier.height(16.dp))
         Card(Modifier.fillMaxWidth()) {
             Row(Modifier.fillMaxWidth().padding(20.dp), horizontalArrangement = Arrangement.SpaceBetween) {
                 Column {
-                    Text("Dostępny limit", style = MaterialTheme.typography.labelLarge)
+                    Text("Przykładowy limit", style = MaterialTheme.typography.labelLarge)
                     Text("$remainingDays dni", style = MaterialTheme.typography.headlineLarge, color = MaterialTheme.colorScheme.primary)
                 }
                 Column(horizontalAlignment = Alignment.End) {
-                    Text("Złożone wnioski", style = MaterialTheme.typography.labelLarge)
+                    Text("Wnioski w tej sesji", style = MaterialTheme.typography.labelLarge)
                     Text("${requests.size}", style = MaterialTheme.typography.headlineLarge)
                 }
             }
@@ -119,9 +221,7 @@ private fun LeaveDashboard(onLogout: () -> Unit) {
             Spacer(Modifier.height(8.dp))
             OutlinedTextField(note, { note = it }, label = { Text("Uwagi (opcjonalnie)") }, modifier = Modifier.fillMaxWidth(), minLines = 2)
             val calculated = runCatching { LeaveCalculator.countWorkingDays(LocalDate.parse(startText), LocalDate.parse(endText)) }.getOrNull()
-            if (calculated != null) {
-                Text("Dni robocze: $calculated", style = MaterialTheme.typography.bodyMedium)
-            }
+            if (calculated != null) Text("Dni robocze: $calculated", style = MaterialTheme.typography.bodyMedium)
             if (error.isNotBlank()) Text(error, color = MaterialTheme.colorScheme.error)
             Spacer(Modifier.height(8.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -172,7 +272,7 @@ private fun LeaveDashboard(onLogout: () -> Unit) {
         }
         Spacer(Modifier.weight(1f))
         Text(
-            "Dane są przykładowe i zapisywane tylko lokalnie na czas działania aplikacji.",
+            "Dane demonstracyjne są lokalne i znikają po zamknięciu aplikacji.",
             style = MaterialTheme.typography.labelSmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
