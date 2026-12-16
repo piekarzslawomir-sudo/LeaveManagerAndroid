@@ -36,6 +36,19 @@ fun LeaveManagerApp() {
     val auth = remember { FirebaseAuth.getInstance() }
     var demoMode by remember { mutableStateOf(false) }
     var signedInEmail by remember { mutableStateOf(auth.currentUser?.takeIf { it.isEmailVerified }?.email) }
+    var signedInRole by remember { mutableStateOf<String?>(null) }
+
+    LaunchedEffect(signedInEmail) {
+        if (signedInEmail == null) {
+            signedInRole = null
+        } else {
+            auth.currentUser?.getIdToken(false)?.addOnSuccessListener { token ->
+                signedInRole = token.claims["role"] as? String ?: "employee"
+            }?.addOnFailureListener {
+                signedInRole = "employee"
+            }
+        }
+    }
     var email by remember { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
     var isRegisterMode by remember { mutableStateOf(false) }
@@ -47,12 +60,30 @@ fun LeaveManagerApp() {
         Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
             when {
                 demoMode -> LeaveDashboard(onLogout = { demoMode = false })
+                signedInEmail != null && signedInRole == null -> {
+                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                        CircularProgressIndicator()
+                    }
+                }
+                signedInEmail != null && (signedInRole == "manager" || signedInRole == "admin") -> {
+                    ManagerHomeScreen(
+                        email = signedInEmail.orEmpty(),
+                        onLogout = {
+                            auth.signOut()
+                            signedInEmail = null
+                            signedInRole = null
+                            password = ""
+                            message = ""
+                        }
+                    )
+                }
                 signedInEmail != null -> {
                     EmployeeHomeScreen(
                         email = signedInEmail.orEmpty(),
                         onLogout = {
                             auth.signOut()
                             signedInEmail = null
+                            signedInRole = null
                             password = ""
                             message = ""
                         }
