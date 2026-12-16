@@ -4,18 +4,20 @@ import java.time.DayOfWeek
 import java.time.LocalDate
 
 /**
- * Counts weekdays in an inclusive date range.
- * Public holidays are not excluded yet; they will be supplied by company calendar data.
+ * Counts working days in an inclusive date range, excluding weekends and
+ * statutory Polish public holidays.
  */
 object LeaveCalculator {
     fun countWorkingDays(from: LocalDate, to: LocalDate): Int {
         require(!to.isBefore(from)) { "Data końcowa nie może być wcześniejsza niż początkowa." }
+
+        val holidays = (from.year..to.year).flatMap { PolishPublicHolidays.forYear(it) }.toSet()
         var date = from
         var count = 0
         while (!date.isAfter(to)) {
-            if (date.dayOfWeek != DayOfWeek.SATURDAY && date.dayOfWeek != DayOfWeek.SUNDAY) {
-                count++
-            }
+            val isWeekday = date.dayOfWeek != DayOfWeek.SATURDAY &&
+                date.dayOfWeek != DayOfWeek.SUNDAY
+            if (isWeekday && date !in holidays) count++
             date = date.plusDays(1)
         }
         return count
