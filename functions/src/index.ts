@@ -393,6 +393,9 @@ export const saveEmployeeProfile = onCall(async (request) => {
   if (role !== "employee" && role !== "manager") {
     throw new HttpsError("invalid-argument", "Można przypisać wyłącznie rolę pracownika lub kierownika.");
   }
+  if (role === "employee" && !managerUid) {
+    throw new HttpsError("failed-precondition", "Każdy pracownik musi mieć przypisanego bezpośredniego kierownika.");
+  }
   if (!Number.isInteger(annualLimit) || annualLimit < 0 || annualLimit > 60) {
     throw new HttpsError("invalid-argument", "Roczny limit musi być liczbą całkowitą od 0 do 60.");
   }
