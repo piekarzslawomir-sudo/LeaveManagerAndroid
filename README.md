@@ -59,6 +59,25 @@ Kolekcje Firestore:
 
 Funkcje callable: `submitLeaveRequest`, `getMyLeaveData`, `getPendingLeaveRequests`, `approveLeaveRequest`, `rejectLeaveRequest`, `getAdminDirectory`, `saveEmployeeProfile`. Działają w regionie `europe-west1`. Kierownik rozpatruje wyłącznie wnioski podległych osób. Administrator może konfigurować profile pracowników i kierowników oraz ich limity. Konto Firebase Authentication musi już istnieć i mieć potwierdzony e-mail; aplikacja nie tworzy automatycznie kont ani administratorów.
 
+## Testowe konta lokalne (Firebase Emulator Suite)
+
+Repozytorium zawiera seed danych demonstracyjnych. Konta testowe są tworzone wyłącznie w lokalnych emulatorach Auth i Firestore — skrypt celowo odmawia pracy, jeśli nie wykryje hostów emulatorów oraz identyfikatora projektu zaczynającego się od `demo-`.
+
+1. Zainstaluj Firebase CLI lokalnie lub globalnie.
+2. W katalogu głównym uruchom emulatory i seed:
+   `firebase emulators:exec --project demo-leavemanager --only auth,firestore,functions "npm --prefix functions run seed:emulator"`
+3. W emulatorze zostaną utworzone konta administratora, kierownika i dwóch pracowników, profile, salda oraz przykładowy oczekujący wniosek.
+4. Dane logowania testowego (hasło wspólne): `TestOnly-2026!`
+
+| Rola | E-mail |
+|---|---|
+| Administrator | `admin@leavemanager.test` |
+| Kierownik | `manager@leavemanager.test` |
+| Pracownik 1 | `pracownik1@leavemanager.test` |
+| Pracownik 2 | `pracownik2@leavemanager.test` |
+
+Tożsamości i dane istnieją wyłącznie podczas pracy emulatorów. Nie są tworzone w projekcie produkcyjnym `leavemanager-a31a2`. Nie używaj tych haseł ani adresów w prawdziwej firmie.
+
 ## Obliczanie urlopu
 Kalkulator uwzględnia soboty, niedziele i ustawowe święta w Polsce, w tym ruchome święta wyznaczane od daty Wielkanocy. Dodatkowe dni wolne ustalane przez pracodawcę muszą być dodane do firmowego kalendarza; nie są automatycznie wyprowadzane z sobotnich świąt.
 
