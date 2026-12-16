@@ -421,15 +421,24 @@ export const saveEmployeeProfile = onCall(async (request) => {
   await auth.setCustomUserClaims(uid, nextClaims);
   try {
     await db.runTransaction(async (transaction) => {
-      const [employeeSnap, balanceSnap, reportsSnap] = await Promise.all([
+      const [employeeSnap, balanceSnap, reportsSnap, pendingRequestsSnap] = await Promise.all([
         transaction.get(employeeRef),
         transaction.get(balanceRef),
         transaction.get(db.collection("employees").where("companyId", "==", user.companyId)
-          .where("managerUid", "==", uid).limit(1))
+          .where("managerUid", "==", uid).limit(1)),
+        transaction.get(db.collection("leaveRequests")
+          .where("companyId", "==", user.companyId)
+          .where("employeeUid", "==", uid)
+          .where("status", "==", "pending")
+          .limit(1))
       ]);
 
       if (employeeSnap.exists && employeeSnap.data()?.companyId !== user.companyId) {
         throw new HttpsError("permission-denied", "Profil należy do innej firmy.");
+      }
+      const previousManagerUid = String(employeeSnap.data()?.managerUid ?? "");
+      if (employeeSnap.exists && previousManagerUid !== managerUid && !pendingRequestsSnap.empty) {
+        throw new HttpsError("failed-precondition", "Nie można zmienić kierownika pracownika, który ma oczekujący wniosek urlopowy. Najpierw rozpatrz wniosek.");
       }
       if (role === "employee" && reportsSnap.size > 0) {
         throw new HttpsError("failed-precondition", "Nie można odebrać roli kierownika, dopóki przypisani pracownicy nie mają innego kierownika.");
