@@ -99,10 +99,22 @@ fun LeaveManagerApp() {
                         CircularProgressIndicator()
                     }
                 }
-                signedInEmail != null && (signedInRole == "manager" || signedInRole == "admin") -> {
+                signedInEmail != null && signedInRole == "admin" -> {
+                    AdminHomeScreen(
+                        email = signedInEmail.orEmpty(),
+                        onLogout = {
+                            auth.signOut()
+                            signedInEmail = null
+                            signedInRole = null
+                            roleError = null
+                            password = ""
+                            message = ""
+                        }
+                    )
+                }
+                signedInEmail != null && signedInRole == "manager" -> {
                     ManagerHomeScreen(
                         email = signedInEmail.orEmpty(),
-                        isAdmin = signedInRole == "admin",
                         onLogout = {
                             auth.signOut()
                             signedInEmail = null
