@@ -1,0 +1,180 @@
+package pl.leavemanager.android
+
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import com.google.firebase.functions.FirebaseFunctions
+
+private data class AdminEmployee(
+    val uid: String, val displayName: String, val department: String, val managerUid: String,
+    val role: String, val active: Boolean, val availableDays: Double, val usedDays: Double, val annualLimit: Double
+)
+
+@Composable
+fun AdminHomeScreen(email: String, onLogout: () -> Unit) {
+    val functions = remember { FirebaseFunctions.getInstance("europe-west1") }
+    var employees by remember { mutableStateOf<List<AdminEmployee>>(emptyList()) }
+    var loading by remember { mutableStateOf(true) }
+    var saving by remember { mutableStateOf(false) }
+    var editing by remember { mutableStateOf(false) }
+    var uid by remember { mutableStateOf("") }
+    var displayName by remember { mutableStateOf("") }
+    var department by remember { mutableStateOf("") }
+    var managerUid by remember { mutableStateOf("") }
+    var role by remember { mutableStateOf("employee") }
+    var annualLimit by remember { mutableStateOf("26") }
+    var message by remember { mutableStateOf("") }
+    var messageIsError by remember { mutableStateOf(false) }
+
+    fun loadEmployees() {
+        loading = true
+        functions.getHttpsCallable("getAdminDirectory").call()
+            .addOnSuccessListener { result ->
+                @Suppress("UNCHECKED_CAST")
+                val root = result.getData() as? Map<String, Any?>
+                val raw = root?.get("employees") as? List<Map<String, Any?>>
+                employees = raw.orEmpty().mapNotNull { item ->
+                    val id = item["uid"] as? String ?: return@mapNotNull null
+                    AdminEmployee(
+                        uid = id,
+                        displayName = item["displayName"] as? String ?: "",
+                        department = item["department"] as? String ?: "",
+                        managerUid = item["managerUid"] as? String ?: "",
+                        role = item["role"] as? String ?: "employee",
+                        active = item["active"] as? Boolean ?: false,
+                        availableDays = (item["availableDays"] as? Number)?.toDouble() ?: 0.0,
+                        usedDays = (item["usedDays"] as? Number)?.toDouble() ?: 0.0,
+                        annualLimit = (item["annualLimit"] as? Number)?.toDouble() ?: 0.0
+                    )
+                }
+                loading = false
+            }
+            .addOnFailureListener { error ->
+                loading = false
+                message = error.localizedMessage ?: "Nie udało się pobrać pracowników."
+                messageIsError = true
+            }
+    }
+
+    fun startNewEmployee() {
+        uid = ""; displayName = ""; department = ""; managerUid = ""
+        role = "employee"; annualLimit = "26"; message = ""; editing = true
+    }
+
+    fun editEmployee(employee: AdminEmployee) {
+        uid = employee.uid; displayName = employee.displayName; department = employee.department
+        managerUid = employee.managerUid; role = employee.role
+        annualLimit = employee.annualLimit.toInt().toString()
+        message = ""; editing = true
+    }
+
+    fun saveEmployee() {
+        val normalizedUid = uid.trim()
+        val normalizedName = displayName.trim()
+        val parsedLimit = annualLimit.toIntOrNull()
+        when {
+            normalizedUid.isBlank() -> { message = "Wpisz UID konta Firebase Authentication."; messageIsError = true }
+            normalizedName.isBlank() -> { message = "Wpisz imię i nazwisko pracownika."; messageIsError = true }
+            parsedLimit == null || parsedLimit !in 0..60 -> { message = "Roczny limit musi być liczbą całkowitą od 0 do 60."; messageIsError = true }
+            else -> {
+                saving = true; message = ""
+                functions.getHttpsCallable("saveEmployeeProfile").call(
+                    mapOf("uid" to normalizedUid, "displayName" to normalizedName,
+                        "department" to department.trim(), "managerUid" to managerUid.trim(),
+                        "role" to role, "annualLimit" to parsedLimit)
+                ).addOnSuccessListener {
+                    saving = false; editing = false
+                    message = "Profil pracownika został zapisany."; messageIsError = false
+                    loadEmployees()
+                }.addOnFailureListener { error ->
+                    saving = false; message = error.localizedMessage ?: "Nie udało się zapisać profilu."
+                    messageIsError = true
+                }
+            }
+        }
+    }
+
+    LaunchedEffect(Unit) { loadEmployees() }
+
+    Column(Modifier.fillMaxSize().padding(20.dp)) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text("Panel administratora", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
+                Text(email, style = MaterialTheme.typography.bodySmall)
+            }
+            TextButton(onClick = onLogout) { Text("Wyloguj") }
+        }
+        Spacer(Modifier.height(12.dp))
+        if (message.isNotBlank()) {
+            Text(message, color = if (messageIsError) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary)
+            Spacer(Modifier.height(8.dp))
+        }
+        if (editing) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("Profil pracownika", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+                TextButton(enabled = !saving, onClick = { editing = false }) { Text("Anuluj") }
+            }
+            Text("Konto musi już istnieć w Firebase Authentication i mieć potwierdzony adres e-mail.",
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Spacer(Modifier.height(8.dp))
+            OutlinedTextField(uid, { uid = it }, label = { Text("UID konta Firebase") }, modifier = Modifier.fillMaxWidth(), singleLine = true, enabled = !saving)
+            Spacer(Modifier.height(8.dp))
+            OutlinedTextField(displayName, { displayName = it }, label = { Text("Imię i nazwisko") }, modifier = Modifier.fillMaxWidth(), singleLine = true, enabled = !saving)
+            Spacer(Modifier.height(8.dp))
+            OutlinedTextField(department, { department = it }, label = { Text("Dział") }, modifier = Modifier.fillMaxWidth(), singleLine = true, enabled = !saving)
+            Spacer(Modifier.height(8.dp))
+            OutlinedTextField(managerUid, { managerUid = it }, label = { Text("UID kierownika (opcjonalnie)") }, modifier = Modifier.fillMaxWidth(), singleLine = true, enabled = !saving)
+            Spacer(Modifier.height(8.dp))
+            Text("Rola", style = MaterialTheme.typography.labelLarge)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                RadioButton(selected = role == "employee", onClick = { role = "employee" }, enabled = !saving)
+                Text("Pracownik", modifier = Modifier.clickable { role = "employee" })
+                Spacer(Modifier.width(16.dp))
+                RadioButton(selected = role == "manager", onClick = { role = "manager" }, enabled = !saving)
+                Text("Kierownik", modifier = Modifier.clickable { role = "manager" })
+            }
+            OutlinedTextField(annualLimit, { annualLimit = it }, label = { Text("Roczny limit dni") }, modifier = Modifier.fillMaxWidth(), singleLine = true, enabled = !saving)
+            Spacer(Modifier.height(12.dp))
+            Button(onClick = { saveEmployee() }, enabled = !saving, modifier = Modifier.fillMaxWidth()) {
+                if (saving) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp) else Text("Zapisz profil i uprawnienia")
+            }
+        } else {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("Pracownicy (${employees.size})", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+                TextButton(enabled = !loading, onClick = { loadEmployees() }) { Text("Odśwież") }
+            }
+            Button(onClick = { startNewEmployee() }, modifier = Modifier.fillMaxWidth()) { Text("＋  Dodaj konto do firmy") }
+            Spacer(Modifier.height(8.dp))
+            if (loading) {
+                Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
+            } else if (employees.isEmpty()) {
+                Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) { Text("Brak przypisanych pracowników.") }
+            } else {
+                LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    items(employees, key = { it.uid }) { employee ->
+                        Card(Modifier.fillMaxWidth().clickable { editEmployee(employee) }) {
+                            Column(Modifier.padding(14.dp)) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Text(employee.displayName.ifBlank { "Bez nazwy" }, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+                                    Text(if (employee.role == "manager") "Kierownik" else "Pracownik",
+                                        color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelMedium)
+                                }
+                                if (employee.department.isNotBlank()) Text(employee.department, style = MaterialTheme.typography.bodySmall)
+                                Text("Saldo: ${employee.availableDays} dni • wykorzystano: ${employee.usedDays} / ${employee.annualLimit}")
+                                Text("UID: ${employee.uid}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                if (employee.managerUid.isNotBlank()) Text("Kierownik UID: ${employee.managerUid}", style = MaterialTheme.typography.labelSmall)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
