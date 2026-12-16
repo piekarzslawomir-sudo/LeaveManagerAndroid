@@ -36,6 +36,7 @@ fun AdminHomeScreen(email: String, onLogout: () -> Unit) {
     var loading by remember { mutableStateOf(true) }
     var saving by remember { mutableStateOf(false) }
     var editing by remember { mutableStateOf(false) }
+    var managingSettings by remember { mutableStateOf(false) }
     var uid by remember { mutableStateOf("") }
     var displayName by remember { mutableStateOf("") }
     var department by remember { mutableStateOf("") }
@@ -207,12 +208,12 @@ fun AdminHomeScreen(email: String, onLogout: () -> Unit) {
             Button(onClick = { saveEmployee() }, enabled = !saving, modifier = Modifier.fillMaxWidth()) {
                 if (saving) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp) else Text("Zapisz profil i uprawnienia")
             }
-        } else {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("Pracownicy (${employees.size})", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
-                TextButton(enabled = !loading, onClick = { loadEmployees() }) { Text("Odśwież") }
-            }
-            Button(onClick = { startNewEmployee() }, modifier = Modifier.fillMaxWidth()) { Text("＋  Dodaj konto do firmy") }
+        } else if (managingSettings) {
+            Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("Ustawienia firmy", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+                    TextButton(onClick = { managingSettings = false }) { Text("Wróć") }
+                }
             Spacer(Modifier.height(10.dp))
             Card(Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(12.dp)) {
@@ -272,6 +273,17 @@ fun AdminHomeScreen(email: String, onLogout: () -> Unit) {
                     }
                     if (holidays.isEmpty()) Text("Nie dodano świąt firmowych.", style = MaterialTheme.typography.bodySmall)
                 }
+            }
+            }
+        } else {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("Pracownicy (${employees.size})", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+                TextButton(enabled = !loading, onClick = { loadEmployees() }) { Text("Odśwież") }
+            }
+            Button(onClick = { startNewEmployee() }, modifier = Modifier.fillMaxWidth()) { Text("＋  Dodaj konto do firmy") }
+            Spacer(Modifier.height(8.dp))
+            OutlinedButton(onClick = { managingSettings = true }, modifier = Modifier.fillMaxWidth()) {
+                Text("Ustawienia firmy • działy i święta")
             }
             Spacer(Modifier.height(8.dp))
             if (loading) {
