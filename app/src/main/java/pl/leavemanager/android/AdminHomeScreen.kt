@@ -15,6 +15,8 @@ import androidx.compose.ui.unit.dp
 import com.google.firebase.functions.FirebaseFunctions
 
 private data class AdminAuditLog(val id: String, val actorUid: String, val action: String, val targetId: String, val createdAt: Long?)
+private data class AdminDepartment(val id: String, val name: String, val active: Boolean)
+private data class AdminHoliday(val id: String, val date: String, val name: String)
 
 private data class AdminEmployee(
     val uid: String, val displayName: String, val department: String, val managerUid: String,
@@ -26,6 +28,11 @@ fun AdminHomeScreen(email: String, onLogout: () -> Unit) {
     val functions = remember { FirebaseFunctions.getInstance("europe-west1") }
     var employees by remember { mutableStateOf<List<AdminEmployee>>(emptyList()) }
     var auditLogs by remember { mutableStateOf<List<AdminAuditLog>>(emptyList()) }
+    var departments by remember { mutableStateOf<List<AdminDepartment>>(emptyList()) }
+    var holidays by remember { mutableStateOf<List<AdminHoliday>>(emptyList()) }
+    var newDepartmentName by remember { mutableStateOf("") }
+    var holidayDate by remember { mutableStateOf("") }
+    var holidayName by remember { mutableStateOf("") }
     var loading by remember { mutableStateOf(true) }
     var saving by remember { mutableStateOf(false) }
     var editing by remember { mutableStateOf(false) }
@@ -48,6 +55,16 @@ fun AdminHomeScreen(email: String, onLogout: () -> Unit) {
                 val root = result.getData() as? Map<String, Any?>
                 val raw = root?.get("employees") as? List<Map<String, Any?>>
                 val rawAudit = root?.get("auditLogs") as? List<Map<String, Any?>>
+                val rawDepartments = root?.get("departments") as? List<Map<String, Any?>>
+                val rawHolidays = root?.get("holidays") as? List<Map<String, Any?>>
+                departments = rawDepartments.orEmpty().mapNotNull { item ->
+                    val id = item["id"] as? String ?: return@mapNotNull null
+                    AdminDepartment(id, item["name"] as? String ?: "", item["active"] as? Boolean ?: true)
+                }
+                holidays = rawHolidays.orEmpty().mapNotNull { item ->
+                    val id = item["id"] as? String ?: return@mapNotNull null
+                    AdminHoliday(id, item["date"] as? String ?: "", item["name"] as? String ?: "Święto firmowe")
+                }
                 auditLogs = rawAudit.orEmpty().mapNotNull { item ->
                     val id = item["id"] as? String ?: return@mapNotNull null
                     AdminAuditLog(id, item["actorUid"] as? String ?: "", item["action"] as? String ?: "",
@@ -196,6 +213,66 @@ fun AdminHomeScreen(email: String, onLogout: () -> Unit) {
                 TextButton(enabled = !loading, onClick = { loadEmployees() }) { Text("Odśwież") }
             }
             Button(onClick = { startNewEmployee() }, modifier = Modifier.fillMaxWidth()) { Text("＋  Dodaj konto do firmy") }
+            Spacer(Modifier.height(10.dp))
+            Card(Modifier.fillMaxWidth()) {
+                Column(Modifier.padding(12.dp)) {
+                    Text("Działy firmy", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        OutlinedTextField(newDepartmentName, { newDepartmentName = it }, label = { Text("Nazwa nowego działu") },
+                            modifier = Modifier.weight(1f), singleLine = true, enabled = !saving)
+                        Spacer(Modifier.width(8.dp))
+                        Button(enabled = !saving && newDepartmentName.isNotBlank(), onClick = {
+                            saving = true
+                            functions.getHttpsCallable("saveDepartment").call(mapOf("name" to newDepartmentName.trim()))
+                                .addOnSuccessListener { saving = false; newDepartmentName = ""; message = "Dodano dział."; messageIsError = false; loadEmployees() }
+                                .addOnFailureListener { error -> saving = false; message = error.localizedMessage ?: "Nie udało się dodać działu."; messageIsError = true }
+                        }) { Text("Dodaj") }
+                    }
+                    departments.forEach { item ->
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(item.name, modifier = Modifier.weight(1f))
+                            TextButton(enabled = !saving, onClick = {
+                                saving = true
+                                functions.getHttpsCallable("deleteDepartment").call(mapOf("id" to item.id))
+                                    .addOnSuccessListener { saving = false; message = "Usunięto dział."; messageIsError = false; loadEmployees() }
+                                    .addOnFailureListener { error -> saving = false; message = error.localizedMessage ?: "Nie można usunąć działu."; messageIsError = true }
+                            }) { Text("Usuń") }
+                        }
+                    }
+                    if (departments.isEmpty()) Text("Nie dodano jeszcze działów.", style = MaterialTheme.typography.bodySmall)
+                }
+            }
+            Spacer(Modifier.height(8.dp))
+            Card(Modifier.fillMaxWidth()) {
+                Column(Modifier.padding(12.dp)) {
+                    Text("Święta firmowe", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                    OutlinedTextField(holidayDate, { holidayDate = it }, label = { Text("Data (RRRR-MM-DD)") },
+                        modifier = Modifier.fillMaxWidth(), singleLine = true, enabled = !saving)
+                    OutlinedTextField(holidayName, { holidayName = it }, label = { Text("Nazwa święta") },
+                        modifier = Modifier.fillMaxWidth(), singleLine = true, enabled = !saving)
+                    Button(enabled = !saving && holidayDate.isNotBlank() && holidayName.isNotBlank(), onClick = {
+                        saving = true
+                        functions.getHttpsCallable("saveCompanyHoliday").call(mapOf("date" to holidayDate.trim(), "name" to holidayName.trim()))
+                            .addOnSuccessListener { saving = false; holidayDate = ""; holidayName = ""; message = "Zapisano święto firmowe."; messageIsError = false; loadEmployees() }
+                            .addOnFailureListener { error -> saving = false; message = error.localizedMessage ?: "Nie udało się zapisać święta."; messageIsError = true }
+                    }, modifier = Modifier.fillMaxWidth()) { Text("Dodaj / zapisz święto") }
+                    holidays.forEach { item ->
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Column(Modifier.weight(1f)) {
+                                Text(item.name, fontWeight = FontWeight.Medium)
+                                Text(item.date, style = MaterialTheme.typography.bodySmall)
+                            }
+                            TextButton(enabled = !saving, onClick = {
+                                saving = true
+                                functions.getHttpsCallable("deleteCompanyHoliday").call(mapOf("id" to item.id))
+                                    .addOnSuccessListener { saving = false; message = "Usunięto święto."; messageIsError = false; loadEmployees() }
+                                    .addOnFailureListener { error -> saving = false; message = error.localizedMessage ?: "Nie udało się usunąć święta."; messageIsError = true }
+                            }) { Text("Usuń") }
+                        }
+                    }
+                    if (holidays.isEmpty()) Text("Nie dodano świąt firmowych.", style = MaterialTheme.typography.bodySmall)
+                }
+            }
             Spacer(Modifier.height(8.dp))
             if (loading) {
                 Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
@@ -283,6 +360,10 @@ fun AdminHomeScreen(email: String, onLogout: () -> Unit) {
 
 private fun auditActionLabel(action: String): String = when (action) {
     "employee_profile_saved" -> "Zapisano profil pracownika"
+    "department_saved" -> "Zapisano dział"
+    "department_deleted" -> "Usunięto dział"
+    "company_holiday_saved" -> "Zapisano święto firmowe"
+    "company_holiday_deleted" -> "Usunięto święto firmowe"
     "employee_deactivated" -> "Dezaktywowano konto pracownika"
     "employee_reactivated" -> "Aktywowano konto pracownika"
     "leave_request_submitted" -> "Złożono wniosek urlopowy"
