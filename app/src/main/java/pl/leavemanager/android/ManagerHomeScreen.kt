@@ -22,7 +22,7 @@ private data class ManagerLeaveRequest(
 )
 
 @Composable
-fun ManagerHomeScreen(email: String, onLogout: () -> Unit) {
+fun ManagerHomeScreen(email: String, isAdmin: Boolean = false, onLogout: () -> Unit) {
     val functions = remember { FirebaseFunctions.getInstance("europe-west1") }
     var requests by remember { mutableStateOf<List<ManagerLeaveRequest>>(emptyList()) }
     var loading by remember { mutableStateOf(true) }
@@ -86,7 +86,7 @@ fun ManagerHomeScreen(email: String, onLogout: () -> Unit) {
             verticalAlignment = Alignment.CenterVertically
         ) {
             Column(Modifier.weight(1f)) {
-                Text("Panel kierownika", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
+                Text(if (isAdmin) "Panel administratora" else "Panel kierownika", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
                 Text(email, style = MaterialTheme.typography.bodySmall)
             }
             TextButton(onClick = onLogout) { Text("Wyloguj") }
