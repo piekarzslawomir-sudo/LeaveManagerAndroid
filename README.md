@@ -12,16 +12,17 @@ Aplikacja Android do zarządzania urlopami pracowników jednej firmy (docelowo o
 
 ## Aktualny stan
 - Logowanie i rejestracja Firebase Authentication (e-mail/hasło) z wymaganą weryfikacją adresu e-mail.
-- Ekran informacyjny po zalogowaniu; przypisanie pracownika do firmy, profilu i roli nadal wymaga konfiguracji administracyjnej.
-- Demonstracyjny pulpit pracownika (dane wyłącznie lokalne, bez zapisu do Firestore).
-- Formularz wniosku urlopowego z walidacją dat i limitu.
-- Obliczanie dni roboczych z pominięciem weekendów i ustawowych świąt w Polsce.
-- Testy jednostkowe kalkulatora.
-- Reguły Firestore w trybie restrykcyjnym.
-- Cloud Functions: składanie wniosków, zatwierdzanie i odrzucanie z transakcjami, kontrolą salda i kolizji terminów.
+- Pracownik: pobieranie profilu, salda i historii wniosków z Cloud Functions; składanie wniosku przez backend.
+- Kierownik: lista oczekujących wniosków oraz zatwierdzanie/odrzucanie wniosków podległych pracowników.
+- Administrator: katalog pracowników, przypisywanie profilu, działu, kierownika, roli pracownik/kierownik oraz rocznego limitu urlopu.
+- Role są odczytywane ze zweryfikowanych Firebase custom claims. Panel administratora nie pozwala nadawać kolejnej roli administratora.
+- Salda i wnioski są zmieniane wyłącznie przez zaufane Cloud Functions.
+- Demonstracyjny pulpit nadal działa lokalnie i nie zapisuje danych w Firestore.
+- Obliczanie dni roboczych pomija weekendy i ustawowe święta w Polsce oraz święta firmowe zapisane w Firestore.
+- Testy jednostkowe kalkulatora i workflow GitHub Actions dla Androida oraz kompilacji Cloud Functions.
+- Reguły Firestore w trybie restrykcyjnym; indeksy wymagane przez zapytania są opisane w `firestore.indexes.json`.
 - Konfiguracja Android Firebase (`app/google-services.json`) jest dodana; w Firebase Console trzeba włączyć dostawcę E-mail/hasło.
-- Logowanie i rejestracja są zaimplementowane. Synchronizacja danych urlopowych oraz przypisywanie kont do firmy/roli nie są jeszcze podłączone.
-- Wnioski w aktualnym ekranie demonstracyjnym są przechowywane wyłącznie w pamięci aplikacji.
+- Konta Firebase Authentication muszą zostać wcześniej utworzone i zweryfikować adres e-mail. Administrator przypisuje istniejące konto do firmy, podając jego UID.
 
 ## Role i model danych (plan)
 Role przekazywane w zweryfikowanych Firebase custom claims:
@@ -56,7 +57,7 @@ Kolekcje Firestore:
 8. W katalogu `functions/` wykonaj `npm install`, a następnie z katalogu głównego `firebase deploy --only functions,firestore:rules`.
 9. Administrator projektu może ustawić custom claims konta poleceniem `node functions/scripts/set-user-claims.js <uid> <companyId> <employee|manager|admin>`, po wcześniejszym ustawieniu `GOOGLE_APPLICATION_CREDENTIALS` na lokalny klucz konta serwisowego. Klucza nie wolno dodawać do repozytorium. Po zmianie ról użytkownik musi odświeżyć token logowania.
 
-Funkcje callable: `submitLeaveRequest`, `approveLeaveRequest`, `rejectLeaveRequest`. Działają w regionie `europe-west1`. Konto pracownika lub kierownika może złożyć wniosek; kierownik rozpatruje wyłącznie wnioski podległych osób.
+Funkcje callable: `submitLeaveRequest`, `getMyLeaveData`, `getPendingLeaveRequests`, `approveLeaveRequest`, `rejectLeaveRequest`, `getAdminDirectory`, `saveEmployeeProfile`. Działają w regionie `europe-west1`. Kierownik rozpatruje wyłącznie wnioski podległych osób. Administrator może konfigurować profile pracowników i kierowników oraz ich limity. Konto Firebase Authentication musi już istnieć i mieć potwierdzony e-mail; aplikacja nie tworzy automatycznie kont ani administratorów.
 
 ## Obliczanie urlopu
 Kalkulator uwzględnia soboty, niedziele i ustawowe święta w Polsce, w tym ruchome święta wyznaczane od daty Wielkanocy. Dodatkowe dni wolne ustalane przez pracodawcę muszą być dodane do firmowego kalendarza; nie są automatycznie wyprowadzane z sobotnich świąt.
