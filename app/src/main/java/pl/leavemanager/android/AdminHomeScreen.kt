@@ -14,6 +14,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.google.firebase.functions.FirebaseFunctions
 
+private data class AdminAuditLog(val id: String, val actorUid: String, val action: String, val targetId: String, val createdAt: Long?)
+
 private data class AdminEmployee(
     val uid: String, val displayName: String, val department: String, val managerUid: String,
     val role: String, val active: Boolean, val availableDays: Double, val usedDays: Double, val annualLimit: Double
@@ -23,6 +25,7 @@ private data class AdminEmployee(
 fun AdminHomeScreen(email: String, onLogout: () -> Unit) {
     val functions = remember { FirebaseFunctions.getInstance("europe-west1") }
     var employees by remember { mutableStateOf<List<AdminEmployee>>(emptyList()) }
+    var auditLogs by remember { mutableStateOf<List<AdminAuditLog>>(emptyList()) }
     var loading by remember { mutableStateOf(true) }
     var saving by remember { mutableStateOf(false) }
     var editing by remember { mutableStateOf(false) }
@@ -43,6 +46,12 @@ fun AdminHomeScreen(email: String, onLogout: () -> Unit) {
                 @Suppress("UNCHECKED_CAST")
                 val root = result.getData() as? Map<String, Any?>
                 val raw = root?.get("employees") as? List<Map<String, Any?>>
+                val rawAudit = root?.get("auditLogs") as? List<Map<String, Any?>>
+                auditLogs = rawAudit.orEmpty().mapNotNull { item ->
+                    val id = item["id"] as? String ?: return@mapNotNull null
+                    AdminAuditLog(id, item["actorUid"] as? String ?: "", item["action"] as? String ?: "",
+                        item["targetId"] as? String ?: "", (item["createdAt"] as? Number)?.toLong())
+                }
                 employees = raw.orEmpty().mapNotNull { item ->
                     val id = item["uid"] as? String ?: return@mapNotNull null
                     AdminEmployee(
@@ -198,8 +207,37 @@ fun AdminHomeScreen(email: String, onLogout: () -> Unit) {
                             }
                         }
                     }
+                    item {
+                        Spacer(Modifier.height(12.dp))
+                        Text("Ostatnie operacje", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
+                    }
+                    if (auditLogs.isEmpty()) {
+                        item { Text("Brak zapisanych operacji administracyjnych.", style = MaterialTheme.typography.bodySmall) }
+                    } else {
+                        items(auditLogs, key = { "audit-" + it.id }) { log ->
+                            Card(Modifier.fillMaxWidth()) {
+                                Column(Modifier.padding(12.dp)) {
+                                    Text(auditActionLabel(log.action), fontWeight = FontWeight.SemiBold)
+                                    Text("Wykonał UID: ${log.actorUid}", style = MaterialTheme.typography.bodySmall)
+                                    if (log.targetId.isNotBlank()) Text("Obiekt: ${log.targetId}", style = MaterialTheme.typography.labelSmall)
+                                    log.createdAt?.let { timestamp ->
+                                        Text(java.text.SimpleDateFormat("dd.MM.yyyy HH:mm", java.util.Locale("pl", "PL")).format(java.util.Date(timestamp)),
+                                            style = MaterialTheme.typography.labelSmall)
+                                    }
+                                }
+                            }
+                        }
+                    }
                 }
             }
         }
     }
+}
+
+private fun auditActionLabel(action: String): String = when (action) {
+    "employee_profile_saved" -> "Zapisano profil pracownika"
+    "leave_request_submitted" -> "Złożono wniosek urlopowy"
+    "leave_request_approved" -> "Zatwierdzono wniosek urlopowy"
+    "leave_request_rejected" -> "Odrzucono wniosek urlopowy"
+    else -> "Operacja: $action"
 }
