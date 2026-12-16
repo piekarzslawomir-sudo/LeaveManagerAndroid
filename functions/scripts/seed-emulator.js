@@ -1,0 +1,109 @@
+const { initializeApp } = require("firebase-admin/app");
+const { getAuth } = require("firebase-admin/auth");
+const { FieldValue, getFirestore } = require("firebase-admin/firestore");
+
+const projectId = process.env.GCLOUD_PROJECT || process.env.GOOGLE_CLOUD_PROJECT || "";
+const authEmulator = process.env.FIREBASE_AUTH_EMULATOR_HOST;
+const firestoreEmulator = process.env.FIRESTORE_EMULATOR_HOST;
+
+if (!authEmulator || !firestoreEmulator || !projectId.startsWith("demo-")) {
+  console.error("Odmowa: seed działa wyłącznie w Firebase Emulator Suite z projektem demo-*.");
+  console.error("Uruchom emulatory z --project demo-leavemanager; nigdy nie używaj projektu produkcyjnego.");
+  process.exit(1);
+}
+
+initializeApp({ projectId });
+const auth = getAuth();
+const db = getFirestore();
+const companyId = "demo-company";
+const password = "TestOnly-2026!";
+
+const accounts = [
+  { key: "admin", email: "admin@leavemanager.test", name: "Testowy Administrator", role: "admin", department: "", managerUid: "" },
+  { key: "manager", email: "manager@leavemanager.test", name: "Testowy Kierownik", role: "manager", department: "Produkcja", managerUid: "" },
+  { key: "employee1", email: "pracownik1@leavemanager.test", name: "Anna Testowa", role: "employee", department: "Produkcja", managerKey: "manager" },
+  { key: "employee2", email: "pracownik2@leavemanager.test", name: "Jan Testowy", role: "employee", department: "Produkcja", managerKey: "manager" }
+];
+
+async function getOrCreateAccount(account) {
+  let user;
+  try {
+    user = await auth.getUserByEmail(account.email);
+    user = await auth.updateUser(user.uid, { password, emailVerified: true, disabled: false, displayName: account.name });
+  } catch (error) {
+    if (error.code !== "auth/user-not-found") throw error;
+    user = await auth.createUser({
+      email: account.email,
+      password,
+      emailVerified: true,
+      displayName: account.name,
+      disabled: false
+    });
+  }
+  await auth.setCustomUserClaims(user.uid, { companyId, role: account.role });
+  return user;
+}
+
+async function main() {
+  const users = {};
+  for (const account of accounts) users[account.key] = await getOrCreateAccount(account);
+
+  await db.collection("companies").doc(companyId).set({
+    name: "Firma demonstracyjna",
+    createdAt: FieldValue.serverTimestamp()
+  }, { merge: true });
+
+  await db.collection("departments").doc("demo-production").set({
+    companyId, name: "Produkcja", active: true,
+    createdAt: FieldValue.serverTimestamp(), updatedAt: FieldValue.serverTimestamp()
+  });
+
+  for (const account of accounts.filter((item) => item.role !== "admin")) {
+    const uid = users[account.key].uid;
+    const managerUid = account.managerKey ? users[account.managerKey].uid : "";
+    await db.collection("employees").doc(uid).set({
+      companyId,
+      displayName: account.name,
+      department: account.department,
+      managerUid,
+      role: account.role,
+      active: true,
+      createdAt: FieldValue.serverTimestamp(),
+      updatedAt: FieldValue.serverTimestamp()
+    }, { merge: true });
+    await db.collection("leaveBalances").doc(uid).set({
+      companyId,
+      annualLimit: 26,
+      availableDays: 26,
+      usedDays: 0,
+      updatedAt: FieldValue.serverTimestamp()
+    }, { merge: true });
+  }
+
+  const sampleRequest = db.collection("leaveRequests").doc("demo-pending-request");
+  await sampleRequest.set({
+    companyId,
+    employeeUid: users.employee1.uid,
+    managerUid: users.manager.uid,
+    startDate: "2027-01-11",
+    endDate: "2027-01-12",
+    workingDays: 2,
+    note: "Przykładowy wniosek do testu panelu kierownika.",
+    status: "pending",
+    createdAt: FieldValue.serverTimestamp(),
+    updatedAt: FieldValue.serverTimestamp()
+  }, { merge: true });
+
+  console.log("\nUtworzono/odświeżono konta WYŁĄCZNIE w emulatorze:");
+  for (const account of accounts) {
+    console.log(account.role + " | " + account.email + " | " + password + " | UID: " + users[account.key].uid);
+  }
+  console.log("\nFirma: " + companyId);
+  console.log("Dodano dwa profile pracowników, salda 26 dni i przykładowy oczekujący wniosek.");
+  console.log("Te konta nie istnieją w produkcyjnym Firebase i nie można ich tam użyć.");
+}
+
+main().catch((error) => {
+  console.error(error);
+  process.exitCode = 1;
+});
