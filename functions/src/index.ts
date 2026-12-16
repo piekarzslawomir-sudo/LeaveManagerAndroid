@@ -382,7 +382,22 @@ export const getAdminDirectory = onCall(async (request) => {
     };
   }).sort((a, b) => Number(b.createdAt ?? 0) - Number(a.createdAt ?? 0)).slice(0, 30);
 
-  return { employees, auditLogs };
+  const [departmentSnapshot, holidaySnapshot] = await Promise.all([
+    db.collection("departments").where("companyId", "==", user.companyId).get(),
+    db.collection("holidays").where("companyId", "==", user.companyId).get()
+  ]);
+  const departments = departmentSnapshot.docs.map((doc) => ({
+    id: doc.id,
+    name: String(doc.data().name ?? ""),
+    active: doc.data().active !== false
+  })).sort((a, b) => a.name.localeCompare(b.name, "pl"));
+  const holidays = holidaySnapshot.docs.map((doc) => ({
+    id: doc.id,
+    date: String(doc.data().date ?? ""),
+    name: String(doc.data().name ?? "Święto firmowe")
+  })).sort((a, b) => a.date.localeCompare(b.date));
+
+  return { employees, auditLogs, departments, holidays };
 });
 
 export const saveEmployeeProfile = onCall(async (request) => {
@@ -515,6 +530,104 @@ export const saveEmployeeProfile = onCall(async (request) => {
   return { uid, role, status: "saved" };
 });
 
+
+
+export const saveDepartment = onCall(async (request) => {
+  const user = requireUser(request);
+  if (user.role !== "admin") throw new HttpsError("permission-denied", "Tylko administrator może zarządzać działami.");
+  const data = (request.data ?? {}) as Record<string, unknown>;
+  const name = typeof data.name === "string" ? data.name.trim() : "";
+  const id = typeof data.id === "string" ? data.id.trim() : "";
+  if (!name || name.length > 80) throw new HttpsError("invalid-argument", "Nazwa działu jest wymagana (maksymalnie 80 znaków).");
+
+  const departments = await db.collection("departments").where("companyId", "==", user.companyId).get();
+  const duplicate = departments.docs.find((doc) =>
+    doc.id !== id && String(doc.data().name ?? "").toLocaleLowerCase("pl") === name.toLocaleLowerCase("pl")
+  );
+  if (duplicate) throw new HttpsError("already-exists", "Dział o takiej nazwie już istnieje.");
+
+  const departmentRef = id ? db.collection("departments").doc(id) : db.collection("departments").doc();
+  if (id) {
+    const current = await departmentRef.get();
+    if (!current.exists || current.data()?.companyId !== user.companyId) {
+      throw new HttpsError("not-found", "Nie znaleziono działu w tej firmie.");
+    }
+  }
+  await departmentRef.set({
+    companyId: user.companyId, name, active: true,
+    updatedAt: FieldValue.serverTimestamp(),
+    ...(id ? {} : { createdAt: FieldValue.serverTimestamp() })
+  }, { merge: true });
+  await db.collection("auditLogs").add({
+    companyId: user.companyId, actorUid: user.uid, action: "department_saved",
+    targetId: departmentRef.id, createdAt: FieldValue.serverTimestamp()
+  });
+  return { id: departmentRef.id, name, status: "saved" };
+});
+
+export const deleteDepartment = onCall(async (request) => {
+  const user = requireUser(request);
+  if (user.role !== "admin") throw new HttpsError("permission-denied", "Tylko administrator może zarządzać działami.");
+  const data = (request.data ?? {}) as Record<string, unknown>;
+  const id = typeof data.id === "string" ? data.id.trim() : "";
+  if (!id) throw new HttpsError("invalid-argument", "Nieprawidłowy identyfikator działu.");
+  const ref = db.collection("departments").doc(id);
+  const snap = await ref.get();
+  if (!snap.exists || snap.data()?.companyId !== user.companyId) throw new HttpsError("not-found", "Nie znaleziono działu.");
+  const name = String(snap.data()?.name ?? "");
+  const employees = await db.collection("employees").where("companyId", "==", user.companyId)
+    .where("department", "==", name).limit(1).get();
+  if (!employees.empty) throw new HttpsError("failed-precondition", "Nie można usunąć działu przypisanego do pracowników. Najpierw zmień ich dział.");
+  await ref.delete();
+  await db.collection("auditLogs").add({
+    companyId: user.companyId, actorUid: user.uid, action: "department_deleted",
+    targetId: id, createdAt: FieldValue.serverTimestamp()
+  });
+  return { id, status: "deleted" };
+});
+
+export const saveCompanyHoliday = onCall(async (request) => {
+  const user = requireUser(request);
+  if (user.role !== "admin") throw new HttpsError("permission-denied", "Tylko administrator może zarządzać świętami firmowymi.");
+  const data = (request.data ?? {}) as Record<string, unknown>;
+  const date = typeof data.date === "string" ? data.date.trim() : "";
+  const name = typeof data.name === "string" ? data.name.trim() : "";
+  parseDateOnly(date, "date");
+  if (!name || name.length > 100) throw new HttpsError("invalid-argument", "Nazwa święta jest wymagana (maksymalnie 100 znaków).");
+  const id = date;
+  const ref = db.collection("holidays").doc(id);
+  const existing = await ref.get();
+  if (existing.exists && existing.data()?.companyId !== user.companyId) {
+    throw new HttpsError("already-exists", "Nie można użyć identyfikatora święta należącego do innej firmy.");
+  }
+  await ref.set({
+    companyId: user.companyId, date, name,
+    updatedAt: FieldValue.serverTimestamp(),
+    ...(existing.exists ? {} : { createdAt: FieldValue.serverTimestamp() })
+  }, { merge: true });
+  await db.collection("auditLogs").add({
+    companyId: user.companyId, actorUid: user.uid, action: "company_holiday_saved",
+    targetId: id, createdAt: FieldValue.serverTimestamp()
+  });
+  return { id, date, name, status: "saved" };
+});
+
+export const deleteCompanyHoliday = onCall(async (request) => {
+  const user = requireUser(request);
+  if (user.role !== "admin") throw new HttpsError("permission-denied", "Tylko administrator może zarządzać świętami firmowymi.");
+  const data = (request.data ?? {}) as Record<string, unknown>;
+  const id = typeof data.id === "string" ? data.id.trim() : "";
+  if (!id) throw new HttpsError("invalid-argument", "Nieprawidłowy identyfikator święta.");
+  const ref = db.collection("holidays").doc(id);
+  const snap = await ref.get();
+  if (!snap.exists || snap.data()?.companyId !== user.companyId) throw new HttpsError("not-found", "Nie znaleziono święta firmowego.");
+  await ref.delete();
+  await db.collection("auditLogs").add({
+    companyId: user.companyId, actorUid: user.uid, action: "company_holiday_deleted",
+    targetId: id, createdAt: FieldValue.serverTimestamp()
+  });
+  return { id, status: "deleted" };
+});
 
 export const setEmployeeActive = onCall(async (request) => {
   const user = requireUser(request);
