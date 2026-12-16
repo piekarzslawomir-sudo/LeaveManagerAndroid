@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "414883663987",
+    "project_id": "leavemanager-a31a2",
+    "storage_bucket": "leavemanager-a31a2.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:414883663987:android:53e5013491a72b12c4da06",
+        "android_client_info": {
+          "package_name": "pl.leavemanager.android"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyAat-PS2_2bwkhiw1bbR21PUwoVgAk6JYA"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
