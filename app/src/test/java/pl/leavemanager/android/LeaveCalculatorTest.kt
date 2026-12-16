@@ -55,6 +55,22 @@ class LeaveCalculatorTest {
         )
     }
 
+    @Test
+    fun detectsOverlappingInclusiveRanges() {
+        assertTrue(
+            LeaveCalculator.overlaps(
+                LocalDate.parse("2026-12-21"), LocalDate.parse("2026-12-24"),
+                LocalDate.parse("2026-12-24"), LocalDate.parse("2026-12-28")
+            )
+        )
+        assertTrue(
+            !LeaveCalculator.overlaps(
+                LocalDate.parse("2026-12-21"), LocalDate.parse("2026-12-23"),
+                LocalDate.parse("2026-12-24"), LocalDate.parse("2026-12-28")
+            )
+        )
+    }
+
     @Test(expected = IllegalArgumentException::class)
     fun rejectsReversedDateRange() {
         LeaveCalculator.countWorkingDays(LocalDate.parse("2026-12-20"), LocalDate.parse("2026-12-19"))
