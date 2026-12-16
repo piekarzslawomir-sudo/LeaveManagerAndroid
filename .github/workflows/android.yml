@@ -7,8 +7,18 @@ concurrency:
 on:
   push:
     branches: [ "main" ]
+    paths:
+      - "app/**"
+      - "*.gradle.kts"
+      - "gradle.properties"
+      - ".github/workflows/android.yml"
   pull_request:
     branches: [ "main" ]
+    paths:
+      - "app/**"
+      - "*.gradle.kts"
+      - "gradle.properties"
+      - ".github/workflows/android.yml"
   workflow_dispatch:
 
 permissions:
