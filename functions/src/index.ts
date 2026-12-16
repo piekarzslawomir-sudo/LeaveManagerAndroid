@@ -515,6 +515,102 @@ export const saveEmployeeProfile = onCall(async (request) => {
   return { uid, role, status: "saved" };
 });
 
+
+export const setEmployeeActive = onCall(async (request) => {
+  const user = requireUser(request);
+  if (user.role !== "admin") {
+    throw new HttpsError("permission-denied", "Tylko administrator może aktywować lub dezaktywować konta.");
+  }
+
+  const data = (request.data ?? {}) as Record<string, unknown>;
+  const uid = typeof data.uid === "string" ? data.uid.trim() : "";
+  const active = data.active;
+  if (!uid || uid.length > 128 || uid === user.uid || typeof active !== "boolean") {
+    throw new HttpsError("invalid-argument", "Wskaż konto pracownika i prawidłowy stan aktywności.");
+  }
+
+  const employeeRef = db.collection("employees").doc(uid);
+  const auditRef = db.collection("auditLogs").doc();
+  const targetAuth = await auth.getUser(uid);
+  const claims = targetAuth.customClaims ?? {};
+  if (claims.companyId !== user.companyId || !["employee", "manager"].includes(String(claims.role))) {
+    throw new HttpsError("permission-denied", "Konto nie należy do tej firmy lub nie jest kontem pracownika/kierownika.");
+  }
+
+  const employeeSnap = await employeeRef.get();
+  if (!employeeSnap.exists || employeeSnap.data()?.companyId !== user.companyId) {
+    throw new HttpsError("not-found", "Nie znaleziono profilu pracownika w tej firmie.");
+  }
+  const employee = employeeSnap.data()!;
+  const currentlyActive = employee.active === true;
+  if (currentlyActive === active && targetAuth.disabled === !active) {
+    return { uid, active, status: "unchanged" };
+  }
+
+  if (active && claims.role === "employee") {
+    const managerUid = String(employee.managerUid ?? "");
+    if (!managerUid || managerUid === uid) {
+      throw new HttpsError("failed-precondition", "Przed aktywacją pracownika przypisz mu bezpośredniego kierownika.");
+    }
+    const managerAuth = await auth.getUser(managerUid);
+    const managerProfile = await db.collection("employees").doc(managerUid).get();
+    if (managerAuth.disabled || managerAuth.customClaims?.companyId !== user.companyId ||
+        managerAuth.customClaims?.role !== "manager" || !managerProfile.exists ||
+        managerProfile.data()?.companyId !== user.companyId || managerProfile.data()?.active !== true) {
+      throw new HttpsError("failed-precondition", "Pracownik może być aktywowany tylko z aktywnym kierownikiem.");
+    }
+  }
+
+  const previousDisabled = targetAuth.disabled;
+  await auth.updateUser(uid, { disabled: !active });
+  try {
+    await db.runTransaction(async (transaction) => {
+      const currentEmployee = await transaction.get(employeeRef);
+      if (!currentEmployee.exists || currentEmployee.data()?.companyId !== user.companyId) {
+        throw new HttpsError("not-found", "Profil pracownika nie jest już dostępny.");
+      }
+
+      if (!active) {
+        const [reports, pendingRequests] = await Promise.all([
+          transaction.get(db.collection("employees")
+            .where("companyId", "==", user.companyId)
+            .where("managerUid", "==", uid)
+            .where("active", "==", true)
+            .limit(1)),
+          transaction.get(db.collection("leaveRequests")
+            .where("companyId", "==", user.companyId)
+            .where("employeeUid", "==", uid)
+            .where("status", "==", "pending")
+            .limit(1))
+        ]);
+        if (claims.role === "manager" && !reports.empty) {
+          throw new HttpsError("failed-precondition", "Nie można dezaktywować kierownika z aktywnymi podległymi pracownikami. Najpierw przypisz ich do innego kierownika.");
+        }
+        if (!pendingRequests.empty) {
+          throw new HttpsError("failed-precondition", "Pracownik ma oczekujący wniosek urlopowy. Rozpatrz go przed dezaktywacją.");
+        }
+      }
+
+      transaction.update(employeeRef, {
+        active,
+        updatedAt: FieldValue.serverTimestamp()
+      });
+      transaction.create(auditRef, {
+        companyId: user.companyId,
+        actorUid: user.uid,
+        action: active ? "employee_reactivated" : "employee_deactivated",
+        targetId: uid,
+        createdAt: FieldValue.serverTimestamp()
+      });
+    });
+  } catch (error) {
+    await auth.updateUser(uid, { disabled: previousDisabled });
+    throw error;
+  }
+
+  return { uid, active, status: active ? "activated" : "deactivated" };
+});
+
 async function decideLeaveRequest(
   request: CallableRequest<unknown>,
   nextStatus: "approved" | "rejected"
