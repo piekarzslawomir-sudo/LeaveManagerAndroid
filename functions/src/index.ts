@@ -87,7 +87,9 @@ export const submitLeaveRequest = onCall(async (request) => {
 
   const employeeRef = db.collection("employees").doc(user.uid);
   const balanceRef = db.collection("leaveBalances").doc(user.uid);
-  const requestsQuery = db.collection("leaveRequests").where("employeeUid", "==", user.uid);
+  const requestsQuery = db.collection("leaveRequests")
+    .where("companyId", "==", user.companyId)
+    .where("employeeUid", "==", user.uid);
   const holidaysQuery = db.collection("holidays").where("companyId", "==", user.companyId);
   const newRequestRef = db.collection("leaveRequests").doc();
   const auditRef = db.collection("auditLogs").doc();
