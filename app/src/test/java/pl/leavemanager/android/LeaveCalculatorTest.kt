@@ -1,6 +1,7 @@
 package pl.leavemanager.android
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.time.LocalDate
 
@@ -26,6 +27,31 @@ class LeaveCalculatorTest {
         assertEquals(
             0,
             LeaveCalculator.countWorkingDays(LocalDate.parse("2026-12-19"), LocalDate.parse("2026-12-20"))
+        )
+    }
+
+    @Test
+    fun excludesChristmasEveAndChristmasDay() {
+        assertEquals(
+            1,
+            LeaveCalculator.countWorkingDays(LocalDate.parse("2026-12-24"), LocalDate.parse("2026-12-28"))
+        )
+    }
+
+    @Test
+    fun excludesMayFirst() {
+        assertEquals(
+            0,
+            LeaveCalculator.countWorkingDays(LocalDate.parse("2026-05-01"), LocalDate.parse("2026-05-01"))
+        )
+    }
+
+    @Test
+    fun includesCorpusChristiAsHoliday() {
+        assertTrue(PolishPublicHolidays.forYear(2026).contains(LocalDate.parse("2026-06-04")))
+        assertEquals(
+            0,
+            LeaveCalculator.countWorkingDays(LocalDate.parse("2026-06-04"), LocalDate.parse("2026-06-04"))
         )
     }
 
