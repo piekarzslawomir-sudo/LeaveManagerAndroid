@@ -14,11 +14,20 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import com.google.firebase.auth.FirebaseAuth
+import com.google.firebase.firestore.FirebaseFirestore
+import com.google.firebase.functions.FirebaseFunctions
 import java.time.LocalDate
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        if (BuildConfig.DEBUG) {
+            // Debug APKs use local emulators only; release builds continue to use production Firebase.
+            val emulatorHost = BuildConfig.FIREBASE_EMULATOR_HOST
+            FirebaseAuth.getInstance().useEmulator(emulatorHost, 9099)
+            FirebaseFirestore.getInstance().useEmulator(emulatorHost, 8080)
+            FirebaseFunctions.getInstance("europe-west1").useEmulator(emulatorHost, 5001)
+        }
         setContent { LeaveManagerApp() }
     }
 }
