@@ -2,6 +2,8 @@ package pl.leavemanager.android
 
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.*
@@ -105,7 +107,7 @@ fun AdminHomeScreen(email: String, onLogout: () -> Unit) {
 
     LaunchedEffect(Unit) { loadEmployees() }
 
-    Column(Modifier.fillMaxSize().padding(20.dp)) {
+    Column(Modifier.fillMaxSize().padding(20.dp).then(if (editing) Modifier.verticalScroll(rememberScrollState()) else Modifier)) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Text("Panel administratora", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
