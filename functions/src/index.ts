@@ -287,6 +287,49 @@ export const getMyLeaveData = onCall(async (request) => {
   };
 });
 
+export const getPendingLeaveRequests = onCall(async (request) => {
+  const user = requireUser(request);
+  if (user.role !== "manager" && user.role !== "admin") {
+    throw new HttpsError("permission-denied", "Lista oczekujących wniosków jest dostępna dla kierownika lub administratora.");
+  }
+
+  let query = db.collection("leaveRequests")
+    .where("companyId", "==", user.companyId)
+    .where("status", "==", "pending");
+  if (user.role === "manager") {
+    query = query.where("managerUid", "==", user.uid);
+  }
+
+  const snapshot = await query.limit(100).get();
+  const requests = await Promise.all(snapshot.docs.map(async (doc) => {
+    const item = doc.data();
+    const employeeUid = String(item.employeeUid ?? "");
+    const employeeSnap = employeeUid
+      ? await db.collection("employees").doc(employeeUid).get()
+      : null;
+    const employee = employeeSnap?.exists && employeeSnap.data()?.companyId === user.companyId
+      ? employeeSnap.data()
+      : undefined;
+
+    return {
+      id: doc.id,
+      employeeUid,
+      employeeName: employee?.displayName ?? "Pracownik",
+      department: employee?.department ?? "",
+      startDate: item.startDate ?? "",
+      endDate: item.endDate ?? "",
+      workingDays: Number(item.workingDays ?? 0),
+      note: item.note ?? "",
+      createdAt: item.createdAt && typeof item.createdAt.toMillis === "function"
+        ? item.createdAt.toMillis()
+        : null
+    };
+  }));
+
+  requests.sort((a, b) => String(a.startDate).localeCompare(String(b.startDate)));
+  return { requests };
+});
+
 async function decideLeaveRequest(
   request: CallableRequest<unknown>,
   nextStatus: "approved" | "rejected"
