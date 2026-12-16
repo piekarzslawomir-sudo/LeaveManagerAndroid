@@ -14,6 +14,8 @@ on:
     paths:
       - "functions/**"
       - "firebase.json"
+      - "firestore.rules"
+      - "firestore.indexes.json"
       - ".github/workflows/functions.yml"
   workflow_dispatch:
 
