@@ -1,0 +1,83 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function signedIn() {
+      return request.auth != null;
+    }
+
+    function sameCompany(companyId) {
+      return signedIn() && request.auth.token.companyId == companyId;
+    }
+
+    function isAdmin() {
+      return signedIn() && request.auth.token.role == 'admin';
+    }
+
+    function isManager() {
+      return signedIn() && request.auth.token.role == 'manager';
+    }
+
+    function canReadEmployee(employeeUid) {
+      let employee = get(/databases/$(database)/documents/employees/$(employeeUid)).data;
+      return sameCompany(employee.companyId)
+        && (
+          request.auth.uid == employeeUid
+          || isAdmin()
+          || (isManager() && employee.managerUid == request.auth.uid)
+        );
+    }
+
+    match /companies/{companyId} {
+      allow read: if sameCompany(companyId);
+      allow write: if false;
+    }
+
+    match /employees/{employeeUid} {
+      allow read: if sameCompany(resource.data.companyId)
+        && (
+          request.auth.uid == employeeUid
+          || isAdmin()
+          || (isManager() && resource.data.managerUid == request.auth.uid)
+        );
+      allow write: if false;
+    }
+
+    match /departments/{departmentId} {
+      allow read: if sameCompany(resource.data.companyId);
+      allow write: if false;
+    }
+
+    match /leaveRequests/{requestId} {
+      allow read: if sameCompany(resource.data.companyId)
+        && (
+          resource.data.employeeUid == request.auth.uid
+          || isAdmin()
+          || (isManager() && resource.data.managerUid == request.auth.uid)
+        );
+      // Requests, approvals and rejections must go through trusted Cloud Functions.
+      allow create, update, delete: if false;
+    }
+
+    match /leaveBalances/{employeeUid} {
+      allow read: if canReadEmployee(employeeUid);
+      // Balance changes must go through trusted Cloud Functions.
+      allow write: if false;
+    }
+
+    match /holidays/{holidayId} {
+      allow read: if sameCompany(resource.data.companyId);
+      allow write: if false;
+    }
+
+    match /auditLogs/{logId} {
+      allow read: if isAdmin()
+        && sameCompany(resource.data.companyId);
+      allow write: if false;
+    }
+
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}
