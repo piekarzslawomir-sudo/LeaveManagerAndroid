@@ -711,11 +711,30 @@ async function decideLeaveRequest(
       throw new HttpsError("failed-precondition", "Ten wniosek został już rozpatrzony.");
     }
 
+    const employeeUid = String(leave.employeeUid ?? "");
+    if (!employeeUid || employeeUid.length > 128) {
+      throw new HttpsError("data-loss", "Wniosek zawiera nieprawidłowe dane pracownika.");
+    }
+
+    // Re-check the employee's company and current manager assignment at decision time.
+    // This prevents stale or tampered request routing from authorizing a decision.
+    const employeeRef = db.collection("employees").doc(employeeUid);
+    const employeeSnap = await transaction.get(employeeRef);
+    if (!employeeSnap.exists || employeeSnap.data()?.companyId !== user.companyId ||
+        employeeSnap.data()?.active !== true) {
+      throw new HttpsError("failed-precondition", "Profil pracownika nie jest aktywny w tej firmie.");
+    }
+    if (user.role === "manager" && employeeSnap.data()?.managerUid !== user.uid) {
+      throw new HttpsError("permission-denied", "Pracownik nie jest już przypisany do Twojego zespołu.");
+    }
+    if (String(leave.managerUid ?? "") !== String(employeeSnap.data()?.managerUid ?? "")) {
+      throw new HttpsError("failed-precondition", "Przypisanie kierownika zmieniło się. Odśwież listę wniosków.");
+    }
+
     if (nextStatus === "approved") {
-      const employeeUid = String(leave.employeeUid ?? "");
       const days = Number(leave.workingDays);
-      if (!employeeUid || !Number.isInteger(days) || days <= 0) {
-        throw new HttpsError("data-loss", "Wniosek zawiera nieprawidłowe dane.");
+      if (!Number.isInteger(days) || days <= 0) {
+        throw new HttpsError("data-loss", "Wniosek zawiera nieprawidłową liczbę dni.");
       }
       const balanceRef = db.collection("leaveBalances").doc(employeeUid);
       const balanceSnap = await transaction.get(balanceRef);
@@ -724,10 +743,11 @@ async function decideLeaveRequest(
       }
       const balance = balanceSnap.data()!;
       const availableDays = Number(balance.availableDays);
-      if (!Number.isFinite(availableDays) || availableDays < days) {
-        throw new HttpsError("failed-precondition", "Saldo pracownika jest niewystarczające do zatwierdzenia.");
+      const usedDays = Number(balance.usedDays ?? 0);
+      if (!Number.isInteger(availableDays) || availableDays < days ||
+          !Number.isInteger(usedDays) || usedDays < 0) {
+        throw new HttpsError("failed-precondition", "Saldo pracownika jest nieprawidłowe lub niewystarczające do zatwierdzenia.");
       }
-      const usedDays = Number(balance.usedDays || 0);
       transaction.update(balanceRef, {
         availableDays: availableDays - days,
         usedDays: usedDays + days,
