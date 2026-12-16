@@ -35,7 +35,7 @@ private data class LeaveItem(
 fun LeaveManagerApp() {
     val auth = remember { FirebaseAuth.getInstance() }
     var demoMode by remember { mutableStateOf(false) }
-    var signedInEmail by remember { mutableStateOf(auth.currentUser?.email) }
+    var signedInEmail by remember { mutableStateOf(auth.currentUser?.takeIf { it.isEmailVerified }?.email) }
     var email by remember { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
     var isRegisterMode by remember { mutableStateOf(false) }
