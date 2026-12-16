@@ -16,6 +16,7 @@ Aplikacja Android do zarządzania urlopami pracowników jednej firmy (docelowo o
 - Obliczanie dni roboczych z pominięciem weekendów i ustawowych świąt w Polsce.
 - Testy jednostkowe kalkulatora.
 - Reguły Firestore w trybie restrykcyjnym.
+- Cloud Functions: składanie wniosków, zatwierdzanie i odrzucanie z transakcjami, kontrolą salda i kolizji terminów.
 - Logowanie, rejestracja i synchronizacja danych wymagają konfiguracji projektu Firebase.
 - Wnioski w aktualnym ekranie demonstracyjnym są przechowywane wyłącznie w pamięci aplikacji.
 
@@ -49,6 +50,9 @@ Kolekcje Firestore:
 5. Utwórz Cloud Firestore.
 6. Zainstaluj Firebase CLI i wykonaj `firebase deploy --only firestore:rules`.
 7. Skonfiguruj custom claims dla kont pracowników, kierowników i administratora przed dopuszczeniem ich do danych.
+8. W katalogu `functions/` wykonaj `npm install`, a następnie z katalogu głównego `firebase deploy --only functions,firestore:rules`.
+
+Funkcje callable: `submitLeaveRequest`, `approveLeaveRequest`, `rejectLeaveRequest`. Działają w regionie `europe-west1`. Konto pracownika lub kierownika może złożyć wniosek; kierownik rozpatruje wyłącznie wnioski podległych osób.
 
 ## Obliczanie urlopu
 Kalkulator uwzględnia soboty, niedziele i ustawowe święta w Polsce, w tym ruchome święta wyznaczane od daty Wielkanocy. Dodatkowe dni wolne ustalane przez pracodawcę muszą być dodane do firmowego kalendarza; nie są automatycznie wyprowadzane z sobotnich świąt.
