@@ -64,10 +64,24 @@ Funkcje callable: `submitLeaveRequest`, `getMyLeaveData`, `getPendingLeaveReques
 Repozytorium zawiera seed danych demonstracyjnych. Konta testowe są tworzone wyłącznie w lokalnych emulatorach Auth i Firestore — skrypt celowo odmawia pracy, jeśli nie wykryje hostów emulatorów oraz identyfikatora projektu zaczynającego się od `demo-`.
 
 1. Zainstaluj Firebase CLI lokalnie lub globalnie.
-2. W katalogu głównym uruchom emulatory i seed:
-   `firebase emulators:exec --project demo-leavemanager --only auth,firestore,functions "npm --prefix functions run seed:emulator"`
-3. W emulatorze zostaną utworzone konta administratora, kierownika i dwóch pracowników, profile, salda oraz przykładowy oczekujący wniosek.
-4. Dane logowania testowego (hasło wspólne): `TestOnly-2026!`
+2. W pierwszym terminalu, w katalogu głównym, uruchom emulatory:
+   `firebase emulators:start --project demo-leavemanager --only auth,firestore,functions`
+3. W drugim terminalu uruchom seed.
+
+   PowerShell (Windows):
+   ```powershell
+   $env:FIREBASE_AUTH_EMULATOR_HOST="127.0.0.1:9099"
+   $env:FIRESTORE_EMULATOR_HOST="127.0.0.1:8080"
+   $env:GCLOUD_PROJECT="demo-leavemanager"
+   npm --prefix functions run seed:emulator
+   ```
+
+   macOS/Linux:
+   ```bash
+   FIREBASE_AUTH_EMULATOR_HOST=127.0.0.1:9099 FIRESTORE_EMULATOR_HOST=127.0.0.1:8080 GCLOUD_PROJECT=demo-leavemanager npm --prefix functions run seed:emulator
+   ```
+4. Zbuduj i uruchom debug APK na emulatorze Android. Debug APK łączy się z usługami Firebase Emulator Suite przez `10.0.2.2`; release APK nadal korzysta z produkcyjnego Firebase. Dla fizycznego telefonu ustaw adres IP komputera w sieci lokalnej: `gradlew assembleDebug -PfirebaseEmulatorHost=ADRES_IP_KOMPUTERA`.
+5. W emulatorze zostaną utworzone konta administratora, kierownika i dwóch pracowników, profile, salda oraz przykładowy oczekujący wniosek. Dane logowania testowego (hasło wspólne): `TestOnly-2026!`.
 
 | Rola | E-mail |
 |---|---|
