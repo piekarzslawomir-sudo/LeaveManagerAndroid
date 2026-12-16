@@ -306,7 +306,8 @@ export const getAdminDirectory = onCall(async (request) => {
 
   const auditSnapshot = await db.collection("auditLogs")
     .where("companyId", "==", user.companyId)
-    .limit(100)
+    .orderBy("createdAt", "desc")
+    .limit(30)
     .get();
   const auditLogs = auditSnapshot.docs.map((doc) => {
     const item = doc.data();
