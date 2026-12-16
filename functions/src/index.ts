@@ -18,6 +18,9 @@ function requireUser(request: CallableRequest<unknown>): UserContext {
   if (!request.auth) {
     throw new HttpsError("unauthenticated", "Zaloguj się, aby wykonać tę operację.");
   }
+  if (request.auth.token.email_verified !== true) {
+    throw new HttpsError("failed-precondition", "Potwierdź adres e-mail przed korzystaniem z aplikacji.");
+  }
 
   const companyId = String(request.auth.token.companyId ?? "");
   const role = String(request.auth.token.role ?? "");
