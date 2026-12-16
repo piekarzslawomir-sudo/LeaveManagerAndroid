@@ -107,9 +107,10 @@ export const submitLeaveRequest = onCall(async (request) => {
     }
     const employee = employeeSnap.data()!;
     const managerUid = String(employee.managerUid ?? "");
-    if (!managerUid) {
+    if (user.role === "employee" && !managerUid) {
       throw new HttpsError("failed-precondition", "Pracownik nie ma przypisanego kierownika.");
     }
+    // A manager without a superior may submit a request for admin approval.
     if (!balanceSnap.exists || balanceSnap.data()?.companyId !== user.companyId) {
       throw new HttpsError("failed-precondition", "Nie znaleziono salda urlopowego pracownika.");
     }
@@ -139,10 +140,16 @@ export const submitLeaveRequest = onCall(async (request) => {
 
     const balance = balanceSnap.data()!;
     const availableDays = Number(balance.availableDays);
-    const pendingDays = existing
-      .filter((item) => item.status === "pending")
-      .reduce((sum, item) => sum + Number(item.workingDays || 0), 0);
-    if (!Number.isFinite(availableDays) || workingDays > availableDays - pendingDays) {
+    if (!Number.isInteger(availableDays) || availableDays < 0) {
+      throw new HttpsError("data-loss", "Saldo pracownika zawiera nieprawidłową liczbę dostępnych dni.");
+    }
+    const pendingRequests = existing.filter((item) => item.status === "pending");
+    const pendingValues = pendingRequests.map((item) => Number(item.workingDays));
+    if (pendingValues.some((days) => !Number.isInteger(days) || days <= 0)) {
+      throw new HttpsError("data-loss", "Istniejący wniosek oczekujący zawiera nieprawidłową liczbę dni.");
+    }
+    const pendingDays = pendingValues.reduce((sum, days) => sum + days, 0);
+    if (workingDays > availableDays - pendingDays) {
       throw new HttpsError("failed-precondition", "Brak wystarczającego dostępnego limitu urlopu.");
     }
 
