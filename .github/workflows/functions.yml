@@ -1,0 +1,35 @@
+name: Cloud Functions check
+
+on:
+  push:
+    branches: [ "main" ]
+    paths:
+      - "functions/**"
+      - "firebase.json"
+      - ".github/workflows/functions.yml"
+  pull_request:
+    branches: [ "main" ]
+    paths:
+      - "functions/**"
+      - "firebase.json"
+      - ".github/workflows/functions.yml"
+  workflow_dispatch:
+
+concurrency:
+  group: functions-check-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  typecheck:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Set up Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Install dependencies
+        run: npm install --prefix functions
+      - name: Compile Cloud Functions
+        run: npm run build --prefix functions
