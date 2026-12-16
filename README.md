@@ -11,13 +11,16 @@ Aplikacja Android do zarządzania urlopami pracowników jednej firmy (docelowo o
 - CI: GitHub Actions (testy i budowanie debug APK)
 
 ## Aktualny stan
-- Ekran startowy i demonstracyjny pulpit pracownika.
+- Logowanie i rejestracja Firebase Authentication (e-mail/hasło) z wymaganą weryfikacją adresu e-mail.
+- Ekran informacyjny po zalogowaniu; przypisanie pracownika do firmy, profilu i roli nadal wymaga konfiguracji administracyjnej.
+- Demonstracyjny pulpit pracownika (dane wyłącznie lokalne, bez zapisu do Firestore).
 - Formularz wniosku urlopowego z walidacją dat i limitu.
 - Obliczanie dni roboczych z pominięciem weekendów i ustawowych świąt w Polsce.
 - Testy jednostkowe kalkulatora.
 - Reguły Firestore w trybie restrykcyjnym.
 - Cloud Functions: składanie wniosków, zatwierdzanie i odrzucanie z transakcjami, kontrolą salda i kolizji terminów.
-- Logowanie, rejestracja i synchronizacja danych wymagają konfiguracji projektu Firebase.
+- Konfiguracja Android Firebase (`app/google-services.json`) jest dodana; w Firebase Console trzeba włączyć dostawcę E-mail/hasło.
+- Logowanie i rejestracja są zaimplementowane. Synchronizacja danych urlopowych oraz przypisywanie kont do firmy/roli nie są jeszcze podłączone.
 - Wnioski w aktualnym ekranie demonstracyjnym są przechowywane wyłącznie w pamięci aplikacji.
 
 ## Role i model danych (plan)
@@ -45,8 +48,8 @@ Kolekcje Firestore:
 ## Konfiguracja Firebase
 1. Utwórz projekt w Firebase Console.
 2. Dodaj aplikację Android z identyfikatorem `pl.leavemanager.android`.
-3. Pobierz `google-services.json` i umieść go w katalogu `app/` (plik nie powinien być dodawany do repozytorium).
-4. Włącz Email/Password w Firebase Authentication.
+3. Konfiguracja `app/google-services.json` jest już dodana do repozytorium dla projektu `leavemanager-a31a2`. To konfiguracja klienta Android, nie klucz konta serwisowego. Nigdy nie dodawaj do repozytorium kluczy prywatnych kont serwisowych ani plików z sekretami.
+4. Włącz dostawcę Email/Password w Firebase Authentication. Rejestracja w aplikacji wysyła link weryfikacyjny; użytkownik musi potwierdzić adres przed zalogowaniem.
 5. Utwórz Cloud Firestore.
 6. Zainstaluj Firebase CLI i wykonaj `firebase deploy --only firestore:rules`.
 7. Skonfiguruj custom claims dla kont pracowników, kierowników i administratora przed dopuszczeniem ich do danych.
