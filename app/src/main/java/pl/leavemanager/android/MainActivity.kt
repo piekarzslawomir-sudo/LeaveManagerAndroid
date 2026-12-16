@@ -48,28 +48,15 @@ fun LeaveManagerApp() {
             when {
                 demoMode -> LeaveDashboard(onLogout = { demoMode = false })
                 signedInEmail != null -> {
-                    Column(
-                        Modifier.fillMaxSize().padding(24.dp),
-                        verticalArrangement = Arrangement.Center,
-                        horizontalAlignment = Alignment.CenterHorizontally
-                    ) {
-                        Text("Leave Manager", style = MaterialTheme.typography.headlineLarge, fontWeight = FontWeight.Bold)
-                        Spacer(Modifier.height(16.dp))
-                        Text("Zalogowano jako", style = MaterialTheme.typography.labelLarge)
-                        Text(signedInEmail.orEmpty(), style = MaterialTheme.typography.titleMedium)
-                        Spacer(Modifier.height(12.dp))
-                        Text(
-                            "Uwierzytelnianie Firebase działa. Profil pracownika, role i wnioski zostaną udostępnione po podłączeniu danych firmy.",
-                            style = MaterialTheme.typography.bodyMedium
-                        )
-                        Spacer(Modifier.height(20.dp))
-                        Button(onClick = {
+                    EmployeeHomeScreen(
+                        email = signedInEmail.orEmpty(),
+                        onLogout = {
                             auth.signOut()
                             signedInEmail = null
                             password = ""
                             message = ""
-                        }, modifier = Modifier.fillMaxWidth()) { Text("Wyloguj") }
-                    }
+                        }
+                    )
                 }
                 else -> {
                     Column(
