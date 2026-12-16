@@ -133,6 +133,9 @@ private fun LeaveDashboard(onLogout: () -> Unit) {
                         require(!from.isBefore(LocalDate.now())) { "Data rozpoczęcia nie może być z przeszłości." }
                         require(days > 0) { "Wybierz zakres zawierający dni robocze." }
                         require(days <= remainingDays) { "Brak wystarczającego limitu urlopu." }
+                        require(requests.none { LeaveCalculator.overlaps(from, to, it.from, it.to) }) {
+                            "Ten termin nakłada się na inny złożony wniosek."
+                        }
                         LeaveItem(from, to, days, note)
                     }
                     result.onSuccess {
