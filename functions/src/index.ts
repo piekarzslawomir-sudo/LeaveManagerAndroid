@@ -398,6 +398,9 @@ export const saveEmployeeProfile = onCall(async (request) => {
   }
 
   const targetAuthUser = await auth.getUser(uid);
+  if (targetAuthUser.disabled) {
+    throw new HttpsError("failed-precondition", "Konto użytkownika jest wyłączone w Firebase Authentication.");
+  }
   if (!targetAuthUser.emailVerified) {
     throw new HttpsError("failed-precondition", "Użytkownik musi najpierw potwierdzić adres e-mail.");
   }
@@ -414,7 +417,7 @@ export const saveEmployeeProfile = onCall(async (request) => {
       throw new HttpsError("invalid-argument", "Pracownik nie może być własnym kierownikiem.");
     }
     const managerAuth = await auth.getUser(managerUid);
-    if (managerAuth.customClaims?.companyId !== user.companyId ||
+    if (managerAuth.disabled || managerAuth.customClaims?.companyId !== user.companyId ||
         managerAuth.customClaims?.role !== "manager") {
       throw new HttpsError("failed-precondition", "Wybrany kierownik nie ma aktywnej roli kierownika w tej firmie.");
     }
