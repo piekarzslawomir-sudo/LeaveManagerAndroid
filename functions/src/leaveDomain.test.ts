@@ -39,3 +39,11 @@ test("overlap detects intersecting and touching date ranges", () => {
 test("overlap is symmetric", () => {
   assert.equal(overlaps("2026-05-03", "2026-05-08", "2026-05-05", "2026-05-06"), overlaps("2026-05-05", "2026-05-06", "2026-05-03", "2026-05-08"));
 });
+
+
+test("Christmas Eve is a public holiday from 2025, not in earlier years", () => {
+  assert.equal(polishHolidays(2024).has("2024-12-24"), false);
+  assert.equal(polishHolidays(2025).has("2025-12-24"), true);
+  assert.equal(countWorkingDays(day("2024-12-24"), day("2024-12-24"), new Set()), 1);
+  assert.equal(countWorkingDays(day("2025-12-24"), day("2025-12-24"), new Set()), 0);
+});
