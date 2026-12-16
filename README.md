@@ -61,7 +61,7 @@ Funkcje callable: `submitLeaveRequest`, `getMyLeaveData`, `getPendingLeaveReques
 
 ## Testowe konta lokalne (Firebase Emulator Suite)
 
-Repozytorium zawiera seed danych demonstracyjnych. Konta testowe są tworzone wyłącznie w lokalnych emulatorach Auth i Firestore — skrypt celowo odmawia pracy, jeśli nie wykryje hostów emulatorów oraz identyfikatora lokalnych hostów `localhost`/`127.0.0.1` oraz identyfikatora projektu aplikacji.
+Repozytorium zawiera seed danych demonstracyjnych. Konta testowe są tworzone wyłącznie w lokalnych emulatorach Auth i Firestore — skrypt celowo odmawia pracy, jeśli Auth i Firestore nie wskazują na lokalne hosty `localhost`/`127.0.0.1` albo identyfikator projektu nie zgadza się z konfiguracją aplikacji.
 
 1. Zainstaluj Firebase CLI lokalnie lub globalnie.
 2. W pierwszym terminalu, w katalogu głównym, uruchom emulatory:
@@ -90,7 +90,7 @@ Repozytorium zawiera seed danych demonstracyjnych. Konta testowe są tworzone wy
 | Pracownik 1 | `pracownik1@leavemanager.test` |
 | Pracownik 2 | `pracownik2@leavemanager.test` |
 
-Tożsamości i dane istnieją wyłącznie podczas pracy emulatorów. Nie są tworzone w projekcie produkcyjnym `leavemanager-a31a2`. Nie używaj tych haseł ani adresów w prawdziwej firmie.
+Tożsamości i dane są zapisywane wyłącznie w lokalnych emulatorach na komputerze — mimo użycia tego samego identyfikatora projektu nie są wysyłane do usług Firebase w chmurze. Nie używaj tych haseł ani adresów w prawdziwej firmie.
 
 ## Obliczanie urlopu
 Kalkulator uwzględnia soboty, niedziele i ustawowe święta w Polsce, w tym ruchome święta wyznaczane od daty Wielkanocy. Dodatkowe dni wolne ustalane przez pracodawcę muszą być dodane do firmowego kalendarza; nie są automatycznie wyprowadzane z sobotnich świąt.
