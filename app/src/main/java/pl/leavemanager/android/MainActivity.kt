@@ -133,17 +133,39 @@ fun LeaveManagerApp() {
                                             auth.signInWithEmailAndPassword(normalizedEmail, password)
                                         }
                                         task.addOnCompleteListener { result ->
-                                            loading = false
-                                            if (result.isSuccessful) {
-                                                signedInEmail = result.result?.user?.email ?: normalizedEmail
-                                                message = ""
-                                                password = ""
-                                            } else {
-                                                message = when {
-                                                    isRegisterMode -> "Nie udało się utworzyć konta. Sprawdź, czy e-mail nie jest już zarejestrowany i czy logowanie E-mail/hasło jest włączone w Firebase."
-                                                    else -> "Nie udało się zalogować. Sprawdź e-mail i hasło."
+                                            if (!result.isSuccessful) {
+                                                loading = false
+                                                message = if (isRegisterMode) {
+                                                    "Nie udało się utworzyć konta. Sprawdź, czy e-mail nie jest już zarejestrowany i czy logowanie E-mail/hasło jest włączone w Firebase."
+                                                } else {
+                                                    "Nie udało się zalogować. Sprawdź e-mail i hasło."
                                                 }
                                                 messageIsError = true
+                                            } else {
+                                                val user = result.result?.user
+                                                if (user == null) {
+                                                    loading = false
+                                                    message = "Firebase nie zwrócił danych użytkownika. Spróbuj ponownie."
+                                                    messageIsError = true
+                                                } else if (isRegisterMode || !user.isEmailVerified) {
+                                                    user.sendEmailVerification().addOnCompleteListener { verification ->
+                                                        loading = false
+                                                        auth.signOut()
+                                                        signedInEmail = null
+                                                        password = ""
+                                                        message = if (verification.isSuccessful) {
+                                                            "Wysłaliśmy link weryfikacyjny na adres $normalizedEmail. Potwierdź adres, a następnie zaloguj się."
+                                                        } else {
+                                                            "Konto zostało utworzone, ale nie udało się wysłać wiadomości weryfikacyjnej. Spróbuj zalogować się ponownie, aby ponowić wysyłkę."
+                                                        }
+                                                        messageIsError = !verification.isSuccessful
+                                                    }
+                                                } else {
+                                                    loading = false
+                                                    signedInEmail = user.email ?: normalizedEmail
+                                                    message = ""
+                                                    password = ""
+                                                }
                                             }
                                         }
                                     }
