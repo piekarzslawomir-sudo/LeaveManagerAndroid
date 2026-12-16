@@ -6,6 +6,8 @@ on:
     paths:
       - "functions/**"
       - "firebase.json"
+      - "firestore.rules"
+      - "firestore.indexes.json"
       - ".github/workflows/functions.yml"
   pull_request:
     branches: [ "main" ]
@@ -31,5 +33,7 @@ jobs:
           node-version: "22"
       - name: Install dependencies
         run: npm install --prefix functions
+      - name: Validate Firebase JSON configuration
+        run: node -e "JSON.parse(require('fs').readFileSync('firebase.json', 'utf8')); JSON.parse(require('fs').readFileSync('firestore.indexes.json', 'utf8'));"
       - name: Compile Cloud Functions
         run: npm run build --prefix functions
