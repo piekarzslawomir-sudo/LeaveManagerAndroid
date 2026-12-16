@@ -115,8 +115,9 @@ fun AdminHomeScreen(email: String, onLogout: () -> Unit) {
     }
 
     LaunchedEffect(Unit) { loadEmployees() }
+    val formScrollState = rememberScrollState()
 
-    Column(Modifier.fillMaxSize().padding(20.dp).then(if (editing) Modifier.verticalScroll(rememberScrollState()) else Modifier)) {
+    Column(Modifier.fillMaxSize().padding(20.dp).then(if (editing) Modifier.verticalScroll(formScrollState) else Modifier)) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Text("Panel administratora", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
