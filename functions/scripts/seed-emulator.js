@@ -3,12 +3,14 @@ const { getAuth } = require("firebase-admin/auth");
 const { FieldValue, getFirestore } = require("firebase-admin/firestore");
 
 const projectId = process.env.GCLOUD_PROJECT || process.env.GOOGLE_CLOUD_PROJECT || "";
-const authEmulator = process.env.FIREBASE_AUTH_EMULATOR_HOST;
-const firestoreEmulator = process.env.FIRESTORE_EMULATOR_HOST;
+const authEmulator = process.env.FIREBASE_AUTH_EMULATOR_HOST || "";
+const firestoreEmulator = process.env.FIRESTORE_EMULATOR_HOST || "";
+const isLoopback = (host) => /^(localhost|127\\.0\\.0\\.1)(:\\d+)?$/.test(host);
 
-if (!authEmulator || !firestoreEmulator || !projectId.startsWith("demo-")) {
-  console.error("Odmowa: seed działa wyłącznie w Firebase Emulator Suite z projektem demo-*.");
-  console.error("Uruchom emulatory z --project demo-leavemanager; nigdy nie używaj projektu produkcyjnego.");
+if (projectId !== "leavemanager-a31a2" ||
+    !isLoopback(authEmulator) || !isLoopback(firestoreEmulator)) {
+  console.error("Odmowa: seed wymaga lokalnych emulatorów Auth i Firestore na localhost/127.0.0.1 oraz projektu leavemanager-a31a2.");
+  console.error("Dane nigdy nie mogą być kierowane do zdalnego Firebase.");
   process.exit(1);
 }
 
