@@ -8,6 +8,17 @@ import java.time.LocalDate
  * statutory Polish public holidays.
  */
 object LeaveCalculator {
+    fun overlaps(
+        firstFrom: LocalDate,
+        firstTo: LocalDate,
+        secondFrom: LocalDate,
+        secondTo: LocalDate
+    ): Boolean {
+        require(!firstTo.isBefore(firstFrom)) { "Nieprawidłowy pierwszy zakres dat." }
+        require(!secondTo.isBefore(secondFrom)) { "Nieprawidłowy drugi zakres dat." }
+        return !firstTo.isBefore(secondFrom) && !secondTo.isBefore(firstFrom)
+    }
+
     fun countWorkingDays(from: LocalDate, to: LocalDate): Int {
         require(!to.isBefore(from)) { "Data końcowa nie może być wcześniejsza niż początkowa." }
 
