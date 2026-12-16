@@ -116,7 +116,7 @@ function warsawToday(): string {
 
 export const submitLeaveRequest = onCall(async (request) => {
   const user = requireUser(request);
-  if (user.role !== "employee") {
+  if (user.role !== "employee" && user.role !== "manager") {
     throw new HttpsError("permission-denied", "Wniosek może złożyć konto pracownika.");
   }
 
@@ -261,16 +261,14 @@ async function decideLeaveRequest(
       throw new HttpsError("failed-precondition", "Ten wniosek został już rozpatrzony.");
     }
 
-    let balanceRef;
-    let balanceSnap;
     if (nextStatus === "approved") {
       const employeeUid = String(leave.employeeUid ?? "");
       const days = Number(leave.workingDays);
       if (!employeeUid || !Number.isInteger(days) || days <= 0) {
         throw new HttpsError("data-loss", "Wniosek zawiera nieprawidłowe dane.");
       }
-      balanceRef = db.collection("leaveBalances").doc(employeeUid);
-      balanceSnap = await transaction.get(balanceRef);
+      const balanceRef = db.collection("leaveBalances").doc(employeeUid);
+      const balanceSnap = await transaction.get(balanceRef);
       if (!balanceSnap.exists || balanceSnap.data()?.companyId !== user.companyId) {
         throw new HttpsError("failed-precondition", "Nie znaleziono salda pracownika.");
       }
