@@ -364,7 +364,25 @@ export const getAdminDirectory = onCall(async (request) => {
   }));
 
   employees.sort((a, b) => String(a.displayName).localeCompare(String(b.displayName), "pl"));
-  return { employees };
+
+  const auditSnapshot = await db.collection("auditLogs")
+    .where("companyId", "==", user.companyId)
+    .limit(100)
+    .get();
+  const auditLogs = auditSnapshot.docs.map((doc) => {
+    const item = doc.data();
+    return {
+      id: doc.id,
+      actorUid: String(item.actorUid ?? ""),
+      action: String(item.action ?? ""),
+      targetId: String(item.targetId ?? ""),
+      createdAt: item.createdAt && typeof item.createdAt.toMillis === "function"
+        ? item.createdAt.toMillis()
+        : null
+    };
+  }).sort((a, b) => Number(b.createdAt ?? 0) - Number(a.createdAt ?? 0)).slice(0, 30);
+
+  return { employees, auditLogs };
 });
 
 export const saveEmployeeProfile = onCall(async (request) => {
