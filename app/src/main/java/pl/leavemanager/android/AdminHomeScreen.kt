@@ -44,6 +44,7 @@ fun AdminHomeScreen(email: String, onLogout: () -> Unit) {
     var role by remember { mutableStateOf("employee") }
     var annualLimit by remember { mutableStateOf("26") }
     var managerMenuExpanded by remember { mutableStateOf(false) }
+    var departmentMenuExpanded by remember { mutableStateOf(false) }
     var message by remember { mutableStateOf("") }
     var messageIsError by remember { mutableStateOf(false) }
     var pendingActiveChange by remember { mutableStateOf<Pair<AdminEmployee, Boolean>?>(null) }
@@ -161,7 +162,21 @@ fun AdminHomeScreen(email: String, onLogout: () -> Unit) {
             Spacer(Modifier.height(8.dp))
             OutlinedTextField(displayName, { displayName = it }, label = { Text("Imię i nazwisko") }, modifier = Modifier.fillMaxWidth(), singleLine = true, enabled = !saving)
             Spacer(Modifier.height(8.dp))
-            OutlinedTextField(department, { department = it }, label = { Text("Dział") }, modifier = Modifier.fillMaxWidth(), singleLine = true, enabled = !saving)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                OutlinedTextField(department, { department = it }, label = { Text("Dział") },
+                    modifier = Modifier.weight(1f), singleLine = true, enabled = !saving)
+                Box {
+                    TextButton(onClick = { departmentMenuExpanded = true }, enabled = !saving) { Text("Lista") }
+                    DropdownMenu(expanded = departmentMenuExpanded, onDismissRequest = { departmentMenuExpanded = false }) {
+                        departments.filter { it.active }.forEach { item ->
+                            DropdownMenuItem(text = { Text(item.name) }, onClick = {
+                                department = item.name
+                                departmentMenuExpanded = false
+                            })
+                        }
+                    }
+                }
+            }
             Spacer(Modifier.height(8.dp))
             val availableManagers = employees.filter { it.active && it.role == "manager" && it.uid != uid }
             val selectedManager = availableManagers.firstOrNull { it.uid == managerUid }
