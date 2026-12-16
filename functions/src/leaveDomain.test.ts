@@ -28,7 +28,7 @@ test("working-day count handles a range crossing calendar years", () => {
 });
 
 test("a range containing only weekends and holidays has zero working days", () => {
-  assert.equal(countWorkingDays(day("2026-01-01"), day("2026-01-04"), new Set()), 0);
+  assert.equal(countWorkingDays(day("2026-01-03"), day("2026-01-04"), new Set()), 0);
 });
 
 test("overlap detects intersecting and touching date ranges", () => {
