@@ -5,7 +5,7 @@ const { FieldValue, getFirestore } = require("firebase-admin/firestore");
 const projectId = process.env.GCLOUD_PROJECT || process.env.GOOGLE_CLOUD_PROJECT || "";
 const authEmulator = process.env.FIREBASE_AUTH_EMULATOR_HOST || "";
 const firestoreEmulator = process.env.FIRESTORE_EMULATOR_HOST || "";
-const isLoopback = (host) => /^(localhost|127\\.0\\.0\\.1)(:\\d+)?$/.test(host);
+const isLoopback = (host) => host === "localhost" || host.startsWith("localhost:") || host === "127.0.0.1" || host.startsWith("127.0.0.1:");
 
 if (projectId !== "leavemanager-a31a2" ||
     !isLoopback(authEmulator) || !isLoopback(firestoreEmulator)) {
