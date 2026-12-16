@@ -226,6 +226,64 @@ export const submitLeaveRequest = onCall(async (request) => {
   return { ...result, status: "pending" };
 });
 
+export const getMyLeaveData = onCall(async (request) => {
+  const user = requireUser(request);
+  const employeeRef = db.collection("employees").doc(user.uid);
+  const balanceRef = db.collection("leaveBalances").doc(user.uid);
+  const requestsQuery = db.collection("leaveRequests")
+    .where("companyId", "==", user.companyId)
+    .where("employeeUid", "==", user.uid)
+    .limit(50);
+
+  const [employeeSnap, balanceSnap, requestsSnap] = await Promise.all([
+    employeeRef.get(),
+    balanceRef.get(),
+    requestsQuery.get()
+  ]);
+
+  if (!employeeSnap.exists || employeeSnap.data()?.companyId !== user.companyId ||
+      employeeSnap.data()?.active !== true) {
+    throw new HttpsError("failed-precondition", "Konto oczekuje na aktywację przez administratora firmy.");
+  }
+  if (!balanceSnap.exists || balanceSnap.data()?.companyId !== user.companyId) {
+    throw new HttpsError("failed-precondition", "Administrator nie skonfigurował jeszcze salda urlopowego.");
+  }
+
+  const employee = employeeSnap.data()!;
+  const balance = balanceSnap.data()!;
+  const requests = requestsSnap.docs.map((doc) => {
+    const item = doc.data();
+    const createdAt = item.createdAt && typeof item.createdAt.toMillis === "function"
+      ? item.createdAt.toMillis()
+      : null;
+    return {
+      id: doc.id,
+      startDate: item.startDate,
+      endDate: item.endDate,
+      workingDays: item.workingDays,
+      note: item.note ?? "",
+      status: item.status,
+      createdAt
+    };
+  });
+
+  return {
+    email: request.auth?.token.email ?? "",
+    role: user.role,
+    employee: {
+      displayName: employee.displayName ?? "",
+      department: employee.department ?? "",
+      managerUid: employee.managerUid ?? ""
+    },
+    balance: {
+      availableDays: Number(balance.availableDays ?? 0),
+      usedDays: Number(balance.usedDays ?? 0),
+      annualLimit: Number(balance.annualLimit ?? 0)
+    },
+    requests
+  };
+});
+
 async function decideLeaveRequest(
   request: CallableRequest<unknown>,
   nextStatus: "approved" | "rejected"
