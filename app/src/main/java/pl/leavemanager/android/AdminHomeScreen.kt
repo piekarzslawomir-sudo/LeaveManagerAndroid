@@ -30,6 +30,7 @@ fun AdminHomeScreen(email: String, onLogout: () -> Unit) {
     var managerUid by remember { mutableStateOf("") }
     var role by remember { mutableStateOf("employee") }
     var annualLimit by remember { mutableStateOf("26") }
+    var managerMenuExpanded by remember { mutableStateOf(false) }
     var message by remember { mutableStateOf("") }
     var messageIsError by remember { mutableStateOf(false) }
 
@@ -82,6 +83,7 @@ fun AdminHomeScreen(email: String, onLogout: () -> Unit) {
         when {
             normalizedUid.isBlank() -> { message = "Wpisz UID konta Firebase Authentication."; messageIsError = true }
             normalizedName.isBlank() -> { message = "Wpisz imię i nazwisko pracownika."; messageIsError = true }
+            role == "employee" && managerUid.isBlank() -> { message = "Wybierz kierownika dla pracownika."; messageIsError = true }
             parsedLimit == null || parsedLimit !in 0..60 -> { message = "Roczny limit musi być liczbą całkowitą od 0 do 60."; messageIsError = true }
             else -> {
                 saving = true; message = ""
@@ -130,7 +132,28 @@ fun AdminHomeScreen(email: String, onLogout: () -> Unit) {
             Spacer(Modifier.height(8.dp))
             OutlinedTextField(department, { department = it }, label = { Text("Dział") }, modifier = Modifier.fillMaxWidth(), singleLine = true, enabled = !saving)
             Spacer(Modifier.height(8.dp))
-            OutlinedTextField(managerUid, { managerUid = it }, label = { Text("UID kierownika (opcjonalnie)") }, modifier = Modifier.fillMaxWidth(), singleLine = true, enabled = !saving)
+            val availableManagers = employees.filter { it.active && it.role == "manager" && it.uid != uid }
+            val selectedManager = availableManagers.firstOrNull { it.uid == managerUid }
+            Text("Bezpośredni kierownik", style = MaterialTheme.typography.labelLarge)
+            Box(Modifier.fillMaxWidth()) {
+                OutlinedButton(onClick = { managerMenuExpanded = true }, enabled = !saving, modifier = Modifier.fillMaxWidth()) {
+                    Text(selectedManager?.let { it.displayName + " (" + it.uid.take(8) + "…)" }
+                        ?: if (managerUid.isNotBlank()) "Wybrany kierownik nie jest aktywny" else "Wybierz kierownika")
+                }
+                DropdownMenu(expanded = managerMenuExpanded, onDismissRequest = { managerMenuExpanded = false }, modifier = Modifier.heightIn(max = 280.dp)) {
+                    if (role == "manager") {
+                        DropdownMenuItem(text = { Text("Brak przypisanego kierownika") }, onClick = { managerUid = ""; managerMenuExpanded = false })
+                    }
+                    availableManagers.forEach { manager ->
+                        DropdownMenuItem(text = { Text(manager.displayName.ifBlank { "Bez nazwy" } + " • " + manager.department) },
+                            onClick = { managerUid = manager.uid; managerMenuExpanded = false })
+                    }
+                }
+            }
+            if (availableManagers.isEmpty()) {
+                Text("Brak aktywnych kierowników. Najpierw utwórz lub aktywuj konto kierownika.",
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+            }
             Spacer(Modifier.height(8.dp))
             Text("Rola", style = MaterialTheme.typography.labelLarge)
             Row(verticalAlignment = Alignment.CenterVertically) {
