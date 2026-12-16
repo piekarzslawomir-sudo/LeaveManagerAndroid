@@ -20,7 +20,7 @@ test("working days exclude weekends and Polish public holidays", () => {
 });
 
 test("working days exclude company holidays", () => {
-  assert.equal(countWorkingDays(day("2026-01-05"), day("2026-01-09"), new Set(["2026-01-07"])), 4);
+  assert.equal(countWorkingDays(day("2026-01-05"), day("2026-01-09"), new Set(["2026-01-07"])), 3);
 });
 
 test("working-day count handles a range crossing calendar years", () => {
