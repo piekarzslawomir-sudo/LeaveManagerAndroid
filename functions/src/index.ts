@@ -552,6 +552,16 @@ export const saveDepartment = onCall(async (request) => {
     if (!current.exists || current.data()?.companyId !== user.companyId) {
       throw new HttpsError("not-found", "Nie znaleziono działu w tej firmie.");
     }
+    const previousName = String(current.data()?.name ?? "");
+    if (previousName !== name) {
+      const assignedEmployees = await db.collection("employees")
+        .where("companyId", "==", user.companyId)
+        .where("department", "==", previousName)
+        .limit(1).get();
+      if (!assignedEmployees.empty) {
+        throw new HttpsError("failed-precondition", "Nie można zmienić nazwy działu przypisanego do pracowników. Najpierw zmień dział w ich profilach.");
+      }
+    }
   }
   await departmentRef.set({
     companyId: user.companyId, name, active: true,
