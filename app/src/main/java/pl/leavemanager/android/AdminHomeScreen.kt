@@ -31,6 +31,7 @@ fun AdminHomeScreen(email: String, onLogout: () -> Unit) {
     var departments by remember { mutableStateOf<List<AdminDepartment>>(emptyList()) }
     var holidays by remember { mutableStateOf<List<AdminHoliday>>(emptyList()) }
     var newDepartmentName by remember { mutableStateOf("") }
+    var editingDepartmentId by remember { mutableStateOf<String?>(null) }
     var holidayDate by remember { mutableStateOf("") }
     var holidayName by remember { mutableStateOf("") }
     var loading by remember { mutableStateOf(true) }
@@ -239,14 +240,27 @@ fun AdminHomeScreen(email: String, onLogout: () -> Unit) {
                         Spacer(Modifier.width(8.dp))
                         Button(enabled = !saving && newDepartmentName.isNotBlank(), onClick = {
                             saving = true
-                            functions.getHttpsCallable("saveDepartment").call(mapOf("name" to newDepartmentName.trim()))
-                                .addOnSuccessListener { saving = false; newDepartmentName = ""; message = "Dodano dział."; messageIsError = false; loadEmployees() }
+                            functions.getHttpsCallable("saveDepartment").call(
+                                mapOf("name" to newDepartmentName.trim(), "id" to editingDepartmentId)
+                            ).addOnSuccessListener {
+                                saving = false; newDepartmentName = ""; editingDepartmentId = null
+                                message = "Zapisano dział."; messageIsError = false; loadEmployees()
+                            }
                                 .addOnFailureListener { error -> saving = false; message = error.localizedMessage ?: "Nie udało się dodać działu."; messageIsError = true }
-                        }) { Text("Dodaj") }
+                        }) { Text(if (editingDepartmentId == null) "Dodaj" else "Zapisz") }
+                    }
+                    if (editingDepartmentId != null) {
+                        TextButton(enabled = !saving, onClick = { editingDepartmentId = null; newDepartmentName = "" }) {
+                            Text("Anuluj edycję")
+                        }
                     }
                     departments.forEach { item ->
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Text(item.name, modifier = Modifier.weight(1f))
+                            TextButton(enabled = !saving, onClick = {
+                                editingDepartmentId = item.id
+                                newDepartmentName = item.name
+                            }) { Text("Edytuj") }
                             TextButton(enabled = !saving, onClick = {
                                 saving = true
                                 functions.getHttpsCallable("deleteDepartment").call(mapOf("id" to item.id))
