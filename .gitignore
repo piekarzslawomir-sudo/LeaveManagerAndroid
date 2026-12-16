@@ -6,3 +6,11 @@ local.properties
 /build
 /app/build
 /google-services.json
+
+# Firebase / Cloud Functions
+.firebase/
+firebase-debug.log
+firestore-debug.log
+functions/node_modules/
+functions/lib/
+functions/*.log
