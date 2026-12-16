@@ -594,7 +594,7 @@ export const saveCompanyHoliday = onCall(async (request) => {
   const name = typeof data.name === "string" ? data.name.trim() : "";
   parseDateOnly(date, "date");
   if (!name || name.length > 100) throw new HttpsError("invalid-argument", "Nazwa święta jest wymagana (maksymalnie 100 znaków).");
-  const id = date;
+  const id = `${encodeURIComponent(user.companyId)}_${date}`;
   const ref = db.collection("holidays").doc(id);
   const existing = await ref.get();
   if (existing.exists && existing.data()?.companyId !== user.companyId) {
