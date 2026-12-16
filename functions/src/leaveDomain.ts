@@ -32,10 +32,12 @@ export function polishHolidays(year: number): Set<string> {
     `${year}-01-01`, `${year}-01-06`,
     `${year}-05-01`, `${year}-05-03`,
     `${year}-08-15`, `${year}-11-01`, `${year}-11-11`,
-    `${year}-12-24`, `${year}-12-25`, `${year}-12-26`
+    `${year}-12-25`, `${year}-12-26`
   ];
+  if (year >= 2025) fixed.push(`${year}-12-24`);
   return new Set([
-    ...fixed,
+    ...fixed
+  ];
     dateKey(easter),
     dateKey(addDays(easter, 1)),
     dateKey(addDays(easter, 49)),
