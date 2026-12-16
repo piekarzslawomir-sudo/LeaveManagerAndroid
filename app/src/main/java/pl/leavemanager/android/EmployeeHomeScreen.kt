@@ -47,7 +47,7 @@ fun EmployeeHomeScreen(email: String, onLogout: () -> Unit) {
         functions.getHttpsCallable("getMyLeaveData").call()
             .addOnSuccessListener { result ->
                 @Suppress("UNCHECKED_CAST")
-                val root = result.data as? Map<String, Any?>
+                val root = result.getData() as? Map<String, Any?>
                 val employee = root?.get("employee") as? Map<String, Any?>
                 val balance = root?.get("balance") as? Map<String, Any?>
                 val rawRequests = root?.get("requests") as? List<Map<String, Any?>>
