@@ -1,4 +1,5 @@
 import { initializeApp } from "firebase-admin/app";
+import { getAuth } from "firebase-admin/auth";
 import { FieldValue, getFirestore } from "firebase-admin/firestore";
 import { setGlobalOptions } from "firebase-functions/v2";
 import { CallableRequest, HttpsError, onCall } from "firebase-functions/v2/https";
@@ -7,6 +8,7 @@ initializeApp();
 setGlobalOptions({ region: "europe-west1", maxInstances: 10 });
 
 const db = getFirestore();
+const auth = getAuth();
 
 type UserContext = {
   uid: string;
@@ -328,6 +330,165 @@ export const getPendingLeaveRequests = onCall(async (request) => {
 
   requests.sort((a, b) => String(a.startDate).localeCompare(String(b.startDate)));
   return { requests };
+});
+
+
+export const getAdminDirectory = onCall(async (request) => {
+  const user = requireUser(request);
+  if (user.role !== "admin") {
+    throw new HttpsError("permission-denied", "Tylko administrator może zarządzać pracownikami.");
+  }
+
+  const snapshot = await db.collection("employees")
+    .where("companyId", "==", user.companyId)
+    .limit(300)
+    .get();
+
+  const employees = await Promise.all(snapshot.docs.map(async (doc) => {
+    const employee = doc.data();
+    const balanceSnap = await db.collection("leaveBalances").doc(doc.id).get();
+    const balance = balanceSnap.exists && balanceSnap.data()?.companyId === user.companyId
+      ? balanceSnap.data()
+      : undefined;
+    return {
+      uid: doc.id,
+      displayName: employee.displayName ?? "",
+      department: employee.department ?? "",
+      managerUid: employee.managerUid ?? "",
+      role: employee.role === "manager" ? "manager" : "employee",
+      active: employee.active === true,
+      availableDays: Number(balance?.availableDays ?? 0),
+      usedDays: Number(balance?.usedDays ?? 0),
+      annualLimit: Number(balance?.annualLimit ?? 0)
+    };
+  }));
+
+  employees.sort((a, b) => String(a.displayName).localeCompare(String(b.displayName), "pl"));
+  return { employees };
+});
+
+export const saveEmployeeProfile = onCall(async (request) => {
+  const user = requireUser(request);
+  if (user.role !== "admin") {
+    throw new HttpsError("permission-denied", "Tylko administrator może edytować profile pracowników.");
+  }
+
+  const data = (request.data ?? {}) as Record<string, unknown>;
+  const uid = typeof data.uid === "string" ? data.uid.trim() : "";
+  const displayName = typeof data.displayName === "string" ? data.displayName.trim() : "";
+  const department = typeof data.department === "string" ? data.department.trim() : "";
+  const managerUid = typeof data.managerUid === "string" ? data.managerUid.trim() : "";
+  const role = data.role;
+  const annualLimit = Number(data.annualLimit);
+
+  if (!uid || uid.length > 128 || uid === user.uid) {
+    throw new HttpsError("invalid-argument", "Wybierz prawidłowe konto pracownika inne niż własne konto administratora.");
+  }
+  if (!displayName || displayName.length > 120) {
+    throw new HttpsError("invalid-argument", "Imię i nazwisko jest wymagane (maksymalnie 120 znaków).");
+  }
+  if (department.length > 100) {
+    throw new HttpsError("invalid-argument", "Nazwa działu może mieć maksymalnie 100 znaków.");
+  }
+  if (role !== "employee" && role !== "manager") {
+    throw new HttpsError("invalid-argument", "Można przypisać wyłącznie rolę pracownika lub kierownika.");
+  }
+  if (!Number.isInteger(annualLimit) || annualLimit < 0 || annualLimit > 60) {
+    throw new HttpsError("invalid-argument", "Roczny limit musi być liczbą całkowitą od 0 do 60.");
+  }
+
+  const targetAuthUser = await auth.getUser(uid);
+  if (!targetAuthUser.emailVerified) {
+    throw new HttpsError("failed-precondition", "Użytkownik musi najpierw potwierdzić adres e-mail.");
+  }
+  const oldClaims = targetAuthUser.customClaims ?? {};
+  if (oldClaims.companyId && oldClaims.companyId !== user.companyId) {
+    throw new HttpsError("permission-denied", "To konto jest już przypisane do innej firmy.");
+  }
+  if (oldClaims.role === "admin") {
+    throw new HttpsError("permission-denied", "Nie można zmieniać kont administratorów z poziomu katalogu pracowników.");
+  }
+
+  if (managerUid) {
+    if (managerUid === uid) {
+      throw new HttpsError("invalid-argument", "Pracownik nie może być własnym kierownikiem.");
+    }
+    const managerAuth = await auth.getUser(managerUid);
+    if (managerAuth.customClaims?.companyId !== user.companyId ||
+        managerAuth.customClaims?.role !== "manager") {
+      throw new HttpsError("failed-precondition", "Wybrany kierownik nie ma aktywnej roli kierownika w tej firmie.");
+    }
+    const managerSnap = await db.collection("employees").doc(managerUid).get();
+    if (!managerSnap.exists || managerSnap.data()?.companyId !== user.companyId ||
+        managerSnap.data()?.active !== true) {
+      throw new HttpsError("failed-precondition", "Profil wybranego kierownika nie jest aktywny w tej firmie.");
+    }
+  }
+
+  const employeeRef = db.collection("employees").doc(uid);
+  const balanceRef = db.collection("leaveBalances").doc(uid);
+  const auditRef = db.collection("auditLogs").doc();
+  const nextClaims = { ...oldClaims, companyId: user.companyId, role };
+
+  await auth.setCustomUserClaims(uid, nextClaims);
+  try {
+    await db.runTransaction(async (transaction) => {
+      const [employeeSnap, balanceSnap, reportsSnap] = await Promise.all([
+        transaction.get(employeeRef),
+        transaction.get(balanceRef),
+        transaction.get(db.collection("employees").where("companyId", "==", user.companyId)
+          .where("managerUid", "==", uid).limit(1))
+      ]);
+
+      if (employeeSnap.exists && employeeSnap.data()?.companyId !== user.companyId) {
+        throw new HttpsError("permission-denied", "Profil należy do innej firmy.");
+      }
+      if (role === "employee" && reportsSnap.size > 0) {
+        throw new HttpsError("failed-precondition", "Nie można odebrać roli kierownika, dopóki przypisani pracownicy nie mają innego kierownika.");
+      }
+
+      const previousUsedDays = balanceSnap.exists &&
+        balanceSnap.data()?.companyId === user.companyId
+        ? Number(balanceSnap.data()?.usedDays ?? 0)
+        : 0;
+      if (!Number.isFinite(previousUsedDays) || previousUsedDays < 0 || previousUsedDays > annualLimit) {
+        throw new HttpsError("failed-precondition", "Nowy limit jest niższy niż liczba wykorzystanych dni urlopu.");
+      }
+
+      transaction.set(employeeRef, {
+        companyId: user.companyId,
+        displayName,
+        department,
+        managerUid,
+        role,
+        active: true,
+        updatedAt: FieldValue.serverTimestamp(),
+        ...(employeeSnap.exists ? {} : { createdAt: FieldValue.serverTimestamp() })
+      }, { merge: true });
+
+      transaction.set(balanceRef, {
+        companyId: user.companyId,
+        annualLimit,
+        usedDays: previousUsedDays,
+        availableDays: annualLimit - previousUsedDays,
+        updatedAt: FieldValue.serverTimestamp(),
+        ...(balanceSnap.exists ? {} : { createdAt: FieldValue.serverTimestamp() })
+      }, { merge: true });
+
+      transaction.create(auditRef, {
+        companyId: user.companyId,
+        actorUid: user.uid,
+        action: "employee_profile_saved",
+        targetId: uid,
+        createdAt: FieldValue.serverTimestamp()
+      });
+    });
+  } catch (error) {
+    await auth.setCustomUserClaims(uid, oldClaims);
+    throw error;
+  }
+
+  return { uid, role, status: "saved" };
 });
 
 async function decideLeaveRequest(
