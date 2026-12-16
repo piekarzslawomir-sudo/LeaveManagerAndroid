@@ -37,15 +37,27 @@ fun LeaveManagerApp() {
     var demoMode by remember { mutableStateOf(false) }
     var signedInEmail by remember { mutableStateOf(auth.currentUser?.takeIf { it.isEmailVerified }?.email) }
     var signedInRole by remember { mutableStateOf<String?>(null) }
+    var roleError by remember { mutableStateOf<String?>(null) }
+    var roleRefreshAttempt by remember { mutableIntStateOf(0) }
 
-    LaunchedEffect(signedInEmail) {
+    LaunchedEffect(signedInEmail, roleRefreshAttempt) {
         if (signedInEmail == null) {
             signedInRole = null
+            roleError = null
         } else {
-            auth.currentUser?.getIdToken(false)?.addOnSuccessListener { token ->
-                signedInRole = token.claims["role"] as? String ?: "employee"
-            }?.addOnFailureListener {
-                signedInRole = "employee"
+            signedInRole = null
+            roleError = null
+            auth.currentUser?.getIdToken(true)?.addOnSuccessListener { token ->
+                val role = token.claims["role"] as? String
+                if (role in listOf("employee", "manager", "admin")) {
+                    signedInRole = role
+                } else {
+                    roleError = "Konto nie ma jeszcze przypisanej prawidłowej roli. Skontaktuj się z administratorem firmy."
+                }
+            }?.addOnFailureListener { error ->
+                roleError = error.localizedMessage ?: "Nie udało się sprawdzić uprawnień konta."
+            } ?: run {
+                roleError = "Sesja logowania wygasła. Zaloguj się ponownie."
             }
         }
     }
@@ -60,6 +72,28 @@ fun LeaveManagerApp() {
         Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
             when {
                 demoMode -> LeaveDashboard(onLogout = { demoMode = false })
+                signedInEmail != null && roleError != null -> {
+                    Column(
+                        Modifier.fillMaxSize().padding(24.dp),
+                        verticalArrangement = Arrangement.Center,
+                        horizontalAlignment = Alignment.CenterHorizontally
+                    ) {
+                        Text("Nie można ustalić uprawnień", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
+                        Spacer(Modifier.height(8.dp))
+                        Text(roleError.orEmpty(), color = MaterialTheme.colorScheme.error)
+                        Spacer(Modifier.height(16.dp))
+                        Button(onClick = { roleRefreshAttempt++ }, modifier = Modifier.fillMaxWidth()) {
+                            Text("Spróbuj ponownie")
+                        }
+                        TextButton(onClick = {
+                            auth.signOut()
+                            signedInEmail = null
+                            signedInRole = null
+                            roleError = null
+                            password = ""
+                        }) { Text("Wyloguj") }
+                    }
+                }
                 signedInEmail != null && signedInRole == null -> {
                     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                         CircularProgressIndicator()
@@ -68,10 +102,12 @@ fun LeaveManagerApp() {
                 signedInEmail != null && (signedInRole == "manager" || signedInRole == "admin") -> {
                     ManagerHomeScreen(
                         email = signedInEmail.orEmpty(),
+                        isAdmin = signedInRole == "admin",
                         onLogout = {
                             auth.signOut()
                             signedInEmail = null
                             signedInRole = null
+                            roleError = null
                             password = ""
                             message = ""
                         }
