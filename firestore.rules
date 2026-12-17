@@ -38,7 +38,7 @@ service cloud.firestore {
         && (
           request.auth.uid == employeeUid
           || isAdmin()
-          || (isManager() && resource.data.managerUid == request.auth.uid)
+          || (isManager() && canReadEmployee(resource.data.employeeUid))
         );
       allow write: if false;
     }
