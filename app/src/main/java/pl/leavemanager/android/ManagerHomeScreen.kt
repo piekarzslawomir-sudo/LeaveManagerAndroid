@@ -45,6 +45,7 @@ fun ManagerHomeScreen(email: String, isAdmin: Boolean = false, onLogout: () -> U
     var loading by remember { mutableStateOf(true) }
     var loadingMore by remember { mutableStateOf(false) }
     var nextCursor by remember { mutableStateOf<String?>(null) }
+    var requestLoadGeneration by remember { mutableStateOf(0) }
     var actionInProgress by remember { mutableStateOf<String?>(null) }
     var message by remember { mutableStateOf("") }
     var messageIsError by remember { mutableStateOf(false) }
@@ -56,6 +57,8 @@ fun ManagerHomeScreen(email: String, isAdmin: Boolean = false, onLogout: () -> U
     var selectedCalendarDay by remember { mutableStateOf<LocalDate?>(null) }
 
     fun loadRequests(status: String = requestStatusFilter, cursor: String? = null) {
+        requestLoadGeneration += 1
+        val generation = requestLoadGeneration
         if (cursor == null) {
             loading = true
             nextCursor = null
@@ -66,6 +69,7 @@ fun ManagerHomeScreen(email: String, isAdmin: Boolean = false, onLogout: () -> U
         if (cursor != null) payload["cursor"] = cursor
         functions.getHttpsCallable("getManagerLeaveRequests").call(payload)
             .addOnSuccessListener { result ->
+                if (generation != requestLoadGeneration) return@addOnSuccessListener
                 @Suppress("UNCHECKED_CAST")
                 val root = result.getData() as? Map<String, Any?>
                 val raw = root?.get("requests") as? List<Map<String, Any?>>
@@ -90,6 +94,7 @@ fun ManagerHomeScreen(email: String, isAdmin: Boolean = false, onLogout: () -> U
                 messageIsError = false
             }
             .addOnFailureListener { error ->
+                if (generation != requestLoadGeneration) return@addOnFailureListener
                 loading = false
                 loadingMore = false
                 message = error.localizedMessage ?: "Nie udało się pobrać wniosków."
