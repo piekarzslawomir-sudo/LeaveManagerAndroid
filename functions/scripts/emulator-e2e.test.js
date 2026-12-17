@@ -377,6 +377,12 @@ test("Firebase emulator end-to-end employee, manager and admin workflow", async 
   assert.equal(crossCompanyDeactivation.status, 403);
   assert.equal(crossCompanyDeactivation.body.error?.status, "PERMISSION_DENIED");
 
+  // Keep a pending request open while the employee is reassigned.
+  const reassignmentPending = resultOf(await callFunction("submitLeaveRequest", employeeToken, {
+    startDate: "2027-05-10", endDate: "2027-05-11", note: "Wniosek oczekujący przy zmianie kierownika"
+  }));
+  assert.equal(reassignmentPending.status, "pending");
+
   // Reassignment must revoke the former manager's direct Firestore access and
   // make historical requests visible to the newly assigned manager.
   const reassigned = resultOf(await callFunction("saveEmployeeProfile", adminToken, {
@@ -391,16 +397,16 @@ test("Firebase emulator end-to-end employee, manager and admin workflow", async 
   const newManagerRequests = resultOf(await callFunction("getManagerLeaveRequests", manager2.idToken, { status: "all" }));
   assert.ok(newManagerRequests.requests.some((item) => item.id === "demo-pending-request"));
   const formerManagerPendingQueue = resultOf(await callFunction("getPendingLeaveRequests", managerToken));
-  assert.ok(!formerManagerPendingQueue.requests.some((item) => item.id === "demo-pending-request"));
+  assert.ok(!formerManagerPendingQueue.requests.some((item) => item.id === reassignmentPending.requestId));
   const newManagerPendingQueue = resultOf(await callFunction("getPendingLeaveRequests", manager2.idToken));
-  assert.ok(newManagerPendingQueue.requests.some((item) => item.id === "demo-pending-request"));
+  assert.ok(newManagerPendingQueue.requests.some((item) => item.id === reassignmentPending.requestId));
   const formerManagerDecision = await callFunction("rejectLeaveRequest", managerToken, {
-    requestId: "demo-pending-request"
+    requestId: reassignmentPending.requestId
   });
   assert.equal(formerManagerDecision.status, 403);
   assert.equal(formerManagerDecision.body.error?.status, "PERMISSION_DENIED");
   const newManagerDecision = resultOf(await callFunction("rejectLeaveRequest", manager2.idToken, {
-    requestId: "demo-pending-request"
+    requestId: reassignmentPending.requestId
   }));
   assert.equal(newManagerDecision.status, "rejected");
   // Reassigned employees' historical records must not create empty pages for
