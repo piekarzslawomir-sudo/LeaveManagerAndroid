@@ -430,6 +430,7 @@ export const getManagerLeaveRequests = onCall(async (request) => {
   let orderedQuery = query
     .orderBy("createdAt", "desc")
     .orderBy(FieldPath.documentId(), "desc");
+  let scanCursor: FirebaseFirestore.QueryDocumentSnapshot | undefined;
   if (typeof cursorId === "string") {
     const cursorSnapshot = await db.collection("leaveRequests").doc(cursorId).get();
     const cursorData = cursorSnapshot.data();
@@ -437,46 +438,86 @@ export const getManagerLeaveRequests = onCall(async (request) => {
         (requestedStatus !== "all" && cursorData?.status !== requestedStatus)) {
       throw new HttpsError("invalid-argument", "Kursor nie należy do wybranego zakresu wniosków.");
     }
-    orderedQuery = orderedQuery.startAfter(cursorSnapshot);
+    scanCursor = cursorSnapshot;
   }
 
-  const snapshot = await orderedQuery.limit(pageSize + 1).get();
-  const hasMore = snapshot.docs.length > pageSize;
-  const pageDocs = snapshot.docs.slice(0, pageSize);
-  const employeeUids = [...new Set(pageDocs
-    .map((doc) => String(doc.data().employeeUid ?? ""))
-    .filter((uid) => uid.length > 0))];
-  const employeeRefs = employeeUids.map((uid) => db.collection("employees").doc(uid));
-  const employeeSnapshots = employeeRefs.length > 0 ? await db.getAll(...employeeRefs) : [];
-  const employeeByUid = new Map(employeeSnapshots.map((employeeSnap) => [
-    employeeSnap.id,
-    employeeSnap.exists && employeeSnap.data()?.companyId === user.companyId
-      ? employeeSnap.data()
-      : undefined
-  ]));
-  const requests = pageDocs.flatMap((doc) => {
-    const item = doc.data();
-    const employeeUid = String(item.employeeUid ?? "");
-    const employee = employeeByUid.get(employeeUid);
-    if (user.role === "manager" && employee?.managerUid !== user.uid) return [];
-    return [{
-      id: doc.id,
-      employeeUid,
-      employeeName: employee?.displayName ?? "Pracownik",
-      department: employee?.department ?? "",
-      startDate: item.startDate ?? "",
-      endDate: item.endDate ?? "",
-      workingDays: Number(item.workingDays ?? 0),
-      note: item.note ?? "",
-      status: item.status ?? "pending",
-      createdAt: item.createdAt && typeof item.createdAt.toMillis === "function" ? item.createdAt.toMillis() : null
-    }];
-  });
-  return {
-    requests,
-    nextCursor: hasMore ? pageDocs[pageDocs.length - 1].id : null,
-    hasMore
-  };
+  // Filter by the live employee assignment while scanning, rather than after
+  // taking a single raw page. Otherwise reassigned employees' old requests can
+  // fill a page and make the manager see an empty page despite older visible
+  // requests. The cursor advances only through documents actually scanned.
+  const requests: Array<{
+    id: string;
+    employeeUid: string;
+    employeeName: string;
+    department: string;
+    startDate: string;
+    endDate: string;
+    workingDays: number;
+    note: string;
+    status: string;
+    createdAt: number | null;
+  }> = [];
+  let hasMore = false;
+  let nextCursor: string | null = null;
+  let exhausted = false;
+
+  while (!exhausted && !hasMore) {
+    let pageQuery = orderedQuery.limit(100);
+    if (scanCursor) pageQuery = pageQuery.startAfter(scanCursor);
+    const page = await pageQuery.get();
+    if (page.empty) break;
+
+    const employeeUids = [...new Set(page.docs
+      .map((doc) => String(doc.data().employeeUid ?? ""))
+      .filter((uid) => uid.length > 0))];
+    const employeeRefs = employeeUids.map((uid) => db.collection("employees").doc(uid));
+    const employeeSnapshots = employeeRefs.length > 0 ? await db.getAll(...employeeRefs) : [];
+    const employeeByUid = new Map(employeeSnapshots.map((employeeSnap) => [
+      employeeSnap.id,
+      employeeSnap.exists && employeeSnap.data()?.companyId === user.companyId
+        ? employeeSnap.data()
+        : undefined
+    ]));
+
+    for (const doc of page.docs) {
+      const item = doc.data();
+      const employeeUid = String(item.employeeUid ?? "");
+      const employee = employeeByUid.get(employeeUid);
+      if (user.role === "manager" && employee?.managerUid !== user.uid) {
+        scanCursor = doc;
+        continue;
+      }
+
+      if (requests.length === pageSize) {
+        hasMore = true;
+        nextCursor = scanCursor?.id ?? null;
+        break;
+      }
+
+      requests.push({
+        id: doc.id,
+        employeeUid,
+        employeeName: employee?.displayName ?? "Pracownik",
+        department: employee?.department ?? "",
+        startDate: String(item.startDate ?? ""),
+        endDate: String(item.endDate ?? ""),
+        workingDays: Number(item.workingDays ?? 0),
+        note: String(item.note ?? ""),
+        status: String(item.status ?? "pending"),
+        createdAt: item.createdAt && typeof item.createdAt.toMillis === "function"
+          ? item.createdAt.toMillis()
+          : null
+      });
+      scanCursor = doc;
+    }
+
+    if (!hasMore) {
+      exhausted = page.docs.length < 100;
+      if (!exhausted) scanCursor = page.docs[page.docs.length - 1];
+    }
+  }
+
+  return { requests, nextCursor, hasMore };
 });
 
 export const getTeamLeaveCalendar = onCall(async (request) => {
