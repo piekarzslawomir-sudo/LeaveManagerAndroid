@@ -390,6 +390,19 @@ test("Firebase emulator end-to-end employee, manager and admin workflow", async 
   assert.ok(!formerManagerRequests.requests.some((item) => item.id === "demo-pending-request"));
   const newManagerRequests = resultOf(await callFunction("getManagerLeaveRequests", manager2.idToken, { status: "all" }));
   assert.ok(newManagerRequests.requests.some((item) => item.id === "demo-pending-request"));
+  const formerManagerPendingQueue = resultOf(await callFunction("getPendingLeaveRequests", managerToken));
+  assert.ok(!formerManagerPendingQueue.requests.some((item) => item.id === "demo-pending-request"));
+  const newManagerPendingQueue = resultOf(await callFunction("getPendingLeaveRequests", manager2.idToken));
+  assert.ok(newManagerPendingQueue.requests.some((item) => item.id === "demo-pending-request"));
+  const formerManagerDecision = await callFunction("rejectLeaveRequest", managerToken, {
+    requestId: "demo-pending-request"
+  });
+  assert.equal(formerManagerDecision.status, 403);
+  assert.equal(formerManagerDecision.body.error?.status, "PERMISSION_DENIED");
+  const newManagerDecision = resultOf(await callFunction("rejectLeaveRequest", manager2.idToken, {
+    requestId: "demo-pending-request"
+  }));
+  assert.equal(newManagerDecision.status, "rejected");
   // Reassigned employees' historical records must not create empty pages for
   // the former manager when older requests still belong to their current team.
   const formerManagerVisiblePage = resultOf(await callFunction("getManagerLeaveRequests", managerToken, {
