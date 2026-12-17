@@ -453,21 +453,40 @@ export const getTeamLeaveCalendar = onCall(async (request) => {
     .where("companyId", "==", user.companyId)
     .where("active", "==", true);
   if (user.role === "manager") employeesQuery = employeesQuery.where("managerUid", "==", user.uid);
-  const employeeSnapshot = await employeesQuery.limit(300).get();
-  const employeeByUid = new Map(employeeSnapshot.docs.map((doc) => [doc.id, {
-    displayName: String(doc.data().displayName ?? "Pracownik"),
-    department: String(doc.data().department ?? "")
-  }]));
+  // Page through the full active team; a fixed limit silently omitted larger teams.
+  const employeeByUid = new Map<string, { displayName: string; department: string }>();
+  let employeeCursor: FirebaseFirestore.QueryDocumentSnapshot | undefined;
+  while (true) {
+    let pageQuery = employeesQuery.orderBy(FieldPath.documentId()).limit(300);
+    if (employeeCursor) pageQuery = pageQuery.startAfter(employeeCursor);
+    const page = await pageQuery.get();
+    for (const doc of page.docs) {
+      employeeByUid.set(doc.id, {
+        displayName: String(doc.data().displayName ?? "Pracownik"),
+        department: String(doc.data().department ?? "")
+      });
+    }
+    if (page.docs.length < 300) break;
+    employeeCursor = page.docs[page.docs.length - 1];
+  }
+
   const employeeUids = [...employeeByUid.keys()];
-  const requestDocs = [];
+  const requestDocs: FirebaseFirestore.QueryDocumentSnapshot[] = [];
   for (let offset = 0; offset < employeeUids.length; offset += 30) {
     const chunk = employeeUids.slice(offset, offset + 30);
-    const snapshot = await db.collection("leaveRequests")
-      .where("companyId", "==", user.companyId)
-      .where("employeeUid", "in", chunk)
-      .limit(500)
-      .get();
-    requestDocs.push(...snapshot.docs);
+    let requestCursor: FirebaseFirestore.QueryDocumentSnapshot | undefined;
+    while (true) {
+      let pageQuery = db.collection("leaveRequests")
+        .where("companyId", "==", user.companyId)
+        .where("employeeUid", "in", chunk)
+        .orderBy(FieldPath.documentId())
+        .limit(500);
+      if (requestCursor) pageQuery = pageQuery.startAfter(requestCursor);
+      const page = await pageQuery.get();
+      requestDocs.push(...page.docs);
+      if (page.docs.length < 500) break;
+      requestCursor = page.docs[page.docs.length - 1];
+    }
   }
   const absences = requestDocs.flatMap((doc) => {
     const item = doc.data();
