@@ -18,6 +18,7 @@ import com.google.firebase.functions.FirebaseFunctions
 private data class AdminAuditLog(val id: String, val actorUid: String, val action: String, val targetId: String, val createdAt: Long?)
 private data class AdminDepartment(val id: String, val name: String, val active: Boolean)
 private data class AdminHoliday(val id: String, val date: String, val name: String)
+private data class AdminManager(val uid: String, val displayName: String, val department: String)
 
 private data class AdminEmployee(
     val uid: String, val displayName: String, val department: String, val managerUid: String,
@@ -28,6 +29,9 @@ private data class AdminEmployee(
 fun AdminHomeScreen(email: String, onLogout: () -> Unit) {
     val functions = remember { FirebaseFunctions.getInstance("europe-west1") }
     var employees by remember { mutableStateOf<List<AdminEmployee>>(emptyList()) }
+    var managers by remember { mutableStateOf<List<AdminManager>>(emptyList()) }
+    var employeeNextCursor by remember { mutableStateOf<String?>(null) }
+    var loadingMoreEmployees by remember { mutableStateOf(false) }
     var auditLogs by remember { mutableStateOf<List<AdminAuditLog>>(emptyList()) }
     var departments by remember { mutableStateOf<List<AdminDepartment>>(emptyList()) }
     var holidays by remember { mutableStateOf<List<AdminHoliday>>(emptyList()) }
@@ -55,30 +59,39 @@ fun AdminHomeScreen(email: String, onLogout: () -> Unit) {
     var roleFilter by remember { mutableStateOf("all") }
     var activeFilter by remember { mutableStateOf("all") }
 
-    fun loadEmployees() {
-        loading = true
-        functions.getHttpsCallable("getAdminDirectory").call()
+    fun loadEmployees(cursor: String? = null) {
+        if (cursor == null) loading = true else loadingMoreEmployees = true
+        val payload = mutableMapOf<String, Any>("limit" to 100)
+        if (cursor != null) payload["cursor"] = cursor
+        functions.getHttpsCallable("getAdminDirectory").call(payload)
             .addOnSuccessListener { result ->
                 @Suppress("UNCHECKED_CAST")
                 val root = result.getData() as? Map<String, Any?>
                 val raw = root?.get("employees") as? List<Map<String, Any?>>
+                val rawManagers = root?.get("managers") as? List<Map<String, Any?>>
                 val rawAudit = root?.get("auditLogs") as? List<Map<String, Any?>>
                 val rawDepartments = root?.get("departments") as? List<Map<String, Any?>>
                 val rawHolidays = root?.get("holidays") as? List<Map<String, Any?>>
-                departments = rawDepartments.orEmpty().mapNotNull { item ->
-                    val id = item["id"] as? String ?: return@mapNotNull null
-                    AdminDepartment(id, item["name"] as? String ?: "", item["active"] as? Boolean ?: true)
+                if (cursor == null) {
+                    departments = rawDepartments.orEmpty().mapNotNull { item ->
+                        val id = item["id"] as? String ?: return@mapNotNull null
+                        AdminDepartment(id, item["name"] as? String ?: "", item["active"] as? Boolean ?: true)
+                    }
+                    holidays = rawHolidays.orEmpty().mapNotNull { item ->
+                        val id = item["id"] as? String ?: return@mapNotNull null
+                        AdminHoliday(id, item["date"] as? String ?: "", item["name"] as? String ?: "Święto firmowe")
+                    }
+                    auditLogs = rawAudit.orEmpty().mapNotNull { item ->
+                        val id = item["id"] as? String ?: return@mapNotNull null
+                        AdminAuditLog(id, item["actorUid"] as? String ?: "", item["action"] as? String ?: "",
+                            item["targetId"] as? String ?: "", (item["createdAt"] as? Number)?.toLong())
+                    }
+                    managers = rawManagers.orEmpty().mapNotNull { item ->
+                        val id = item["uid"] as? String ?: return@mapNotNull null
+                        AdminManager(id, item["displayName"] as? String ?: "", item["department"] as? String ?: "")
+                    }
                 }
-                holidays = rawHolidays.orEmpty().mapNotNull { item ->
-                    val id = item["id"] as? String ?: return@mapNotNull null
-                    AdminHoliday(id, item["date"] as? String ?: "", item["name"] as? String ?: "Święto firmowe")
-                }
-                auditLogs = rawAudit.orEmpty().mapNotNull { item ->
-                    val id = item["id"] as? String ?: return@mapNotNull null
-                    AdminAuditLog(id, item["actorUid"] as? String ?: "", item["action"] as? String ?: "",
-                        item["targetId"] as? String ?: "", (item["createdAt"] as? Number)?.toLong())
-                }
-                employees = raw.orEmpty().mapNotNull { item ->
+                val pageEmployees = raw.orEmpty().mapNotNull { item ->
                     val id = item["uid"] as? String ?: return@mapNotNull null
                     AdminEmployee(
                         uid = id,
@@ -92,10 +105,15 @@ fun AdminHomeScreen(email: String, onLogout: () -> Unit) {
                         annualLimit = (item["annualLimit"] as? Number)?.toDouble() ?: 0.0
                     )
                 }
+                employees = if (cursor == null) pageEmployees else
+                    (employees + pageEmployees).distinctBy { it.uid }
+                employeeNextCursor = root?.get("nextCursor") as? String
                 loading = false
+                loadingMoreEmployees = false
             }
             .addOnFailureListener { error ->
                 loading = false
+                loadingMoreEmployees = false
                 message = error.localizedMessage ?: "Nie udało się pobrać pracowników."
                 messageIsError = true
             }
@@ -203,7 +221,7 @@ fun AdminHomeScreen(email: String, onLogout: () -> Unit) {
                 }
             }
             Spacer(Modifier.height(8.dp))
-            val availableManagers = employees.filter { it.active && it.role == "manager" && it.uid != uid }
+            val availableManagers = managers.filter { it.uid != uid }
             val selectedManager = availableManagers.firstOrNull { it.uid == managerUid }
             Text("Bezpośredni kierownik", style = MaterialTheme.typography.labelLarge)
             Box(Modifier.fillMaxWidth()) {
@@ -395,6 +413,18 @@ fun AdminHomeScreen(email: String, onLogout: () -> Unit) {
                                 Text("Saldo: ${employee.availableDays} dni • wykorzystano: ${employee.usedDays} / ${employee.annualLimit}")
                                 Text("UID: ${employee.uid}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 if (employee.managerUid.isNotBlank()) Text("Kierownik UID: ${employee.managerUid}", style = MaterialTheme.typography.labelSmall)
+                            }
+                        }
+                    }
+                    if (employeeNextCursor != null) {
+                        item {
+                            OutlinedButton(
+                                onClick = { loadEmployees(employeeNextCursor) },
+                                enabled = !loadingMoreEmployees,
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                if (loadingMoreEmployees) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
+                                else Text("Załaduj kolejnych pracowników")
                             }
                         }
                     }
