@@ -165,4 +165,52 @@ test("Firebase emulator end-to-end employee, manager and admin workflow", async 
   assert.ok(matchingAudit?.id, "Admin audit entry should expose its document ID");
   assert.equal((await firestoreRequest("GET", `auditLogs/${matchingAudit.id}`, adminToken)).status, 200);
   assert.equal((await firestoreRequest("GET", `auditLogs/${matchingAudit.id}`, managerToken)).status, 403);
+
+  // Administrative operations are role-gated and remain within the company.
+  const managerDirectory = await callFunction("getAdminDirectory", managerToken);
+  assert.equal(managerDirectory.status, 403);
+  assert.equal(managerDirectory.body.error?.status, "PERMISSION_DENIED");
+  const managerDepartmentWrite = await callFunction("saveDepartment", managerToken, { name: "Niedozwolony dział" });
+  assert.equal(managerDepartmentWrite.status, 403);
+
+  const savedDepartment = resultOf(await callFunction("saveDepartment", adminToken, { name: "Dział testowy" }));
+  assert.equal(savedDepartment.status, "saved");
+  const duplicateDepartment = await callFunction("saveDepartment", adminToken, { name: "dział testowy" });
+  assert.equal(duplicateDepartment.status, 409);
+  assert.equal(duplicateDepartment.body.error?.status, "ALREADY_EXISTS");
+  const deletedDepartment = resultOf(await callFunction("deleteDepartment", adminToken, { id: savedDepartment.id }));
+  assert.equal(deletedDepartment.status, "deleted");
+
+  const savedHoliday = resultOf(await callFunction("saveCompanyHoliday", adminToken, {
+    date: "2027-06-11", name: "Dzień testowy"
+  }));
+  assert.equal(savedHoliday.status, "saved");
+  const deletedHoliday = resultOf(await callFunction("deleteCompanyHoliday", adminToken, { id: savedHoliday.id }));
+  assert.equal(deletedHoliday.status, "deleted");
+
+  const managerDeactivation = await callFunction("setEmployeeActive", adminToken, {
+    uid: manager.uid, active: false
+  });
+  assert.equal(managerDeactivation.status, 400);
+  assert.equal(managerDeactivation.body.error?.status, "FAILED_PRECONDITION");
+  const deactivated = resultOf(await callFunction("setEmployeeActive", adminToken, {
+    uid: employee2.uid, active: false
+  }));
+  assert.equal(deactivated.status, "deactivated");
+  const reactivated = resultOf(await callFunction("setEmployeeActive", adminToken, {
+    uid: employee2.uid, active: true
+  }));
+  assert.equal(reactivated.status, "activated");
+
+  const profileSaved = resultOf(await callFunction("saveEmployeeProfile", adminToken, {
+    uid: employee2.uid, displayName: "Jan Testowy", department: "Produkcja",
+    managerUid: manager.uid, role: "employee", annualLimit: 26
+  }));
+  assert.equal(profileSaved.status, "saved");
+  const adminPromotion = await callFunction("saveEmployeeProfile", adminToken, {
+    uid: employee2.uid, displayName: "Jan Testowy", department: "Produkcja",
+    managerUid: manager.uid, role: "admin", annualLimit: 26
+  });
+  assert.equal(adminPromotion.status, 400);
+  assert.equal(adminPromotion.body.error?.status, "INVALID_ARGUMENT");
 });
