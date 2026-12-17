@@ -38,7 +38,7 @@ service cloud.firestore {
         && (
           request.auth.uid == employeeUid
           || isAdmin()
-          || (isManager() && canReadEmployee(resource.data.employeeUid))
+          || (isManager() && resource.data.managerUid == request.auth.uid)
         );
       allow write: if false;
     }
@@ -53,7 +53,7 @@ service cloud.firestore {
         && (
           resource.data.employeeUid == request.auth.uid
           || isAdmin()
-          || (isManager() && resource.data.managerUid == request.auth.uid)
+          || (isManager() && canReadEmployee(resource.data.employeeUid))
         );
       // Requests, approvals and rejections must go through trusted Cloud Functions.
       allow create, update, delete: if false;
