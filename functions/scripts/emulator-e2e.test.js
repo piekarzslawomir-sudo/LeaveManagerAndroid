@@ -390,4 +390,13 @@ test("Firebase emulator end-to-end employee, manager and admin workflow", async 
   assert.ok(!formerManagerRequests.requests.some((item) => item.id === "demo-pending-request"));
   const newManagerRequests = resultOf(await callFunction("getManagerLeaveRequests", manager2.idToken, { status: "all" }));
   assert.ok(newManagerRequests.requests.some((item) => item.id === "demo-pending-request"));
+  // Reassigned employees' historical records must not create empty pages for
+  // the former manager when older requests still belong to their current team.
+  const formerManagerVisiblePage = resultOf(await callFunction("getManagerLeaveRequests", managerToken, {
+    status: "all", limit: 1
+  }));
+  assert.equal(formerManagerVisiblePage.requests.length, 1);
+  assert.equal(formerManagerVisiblePage.requests[0].id, concurrentWinner.body.result.requestId);
+  assert.equal(formerManagerVisiblePage.hasMore, false);
+  assert.equal(formerManagerVisiblePage.nextCursor, null);
 });
