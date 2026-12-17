@@ -122,6 +122,35 @@ test("Firebase emulator end-to-end employee, manager and admin workflow", async 
   assert.equal(doubleApproval.status, 400);
   assert.equal(doubleApproval.body.error?.status, "FAILED_PRECONDITION");
 
+  // An approved date range cannot be requested again.
+  const overlapping = await callFunction("submitLeaveRequest", employeeToken, {
+    startDate: "2027-01-19",
+    endDate: "2027-01-20",
+    note: "Test nakładania terminów"
+  });
+  assert.equal(overlapping.status, 400);
+  assert.equal(overlapping.body.error?.status, "ALREADY_EXISTS");
+
+  // A request requiring 25 working days must fail after the balance falls to 24.
+  const insufficientBalance = await callFunction("submitLeaveRequest", employeeToken, {
+    startDate: "2027-02-01",
+    endDate: "2027-03-05",
+    note: "Test niewystarczającego salda"
+  });
+  assert.equal(insufficientBalance.status, 400);
+  assert.equal(insufficientBalance.body.error?.status, "FAILED_PRECONDITION");
+
+  // Manager can reject a pending request, but cannot decide it twice.
+  const rejected = resultOf(await callFunction("rejectLeaveRequest", managerToken, {
+    requestId: "demo-pending-request"
+  }));
+  assert.equal(rejected.status, "rejected");
+  const doubleRejection = await callFunction("rejectLeaveRequest", managerToken, {
+    requestId: "demo-pending-request"
+  });
+  assert.equal(doubleRejection.status, 400);
+  assert.equal(doubleRejection.body.error?.status, "FAILED_PRECONDITION");
+
   const employeeAfter = resultOf(await callFunction("getMyLeaveData", employeeToken));
   assert.equal(employeeAfter.balance.availableDays, 24);
   assert.equal(employeeAfter.balance.usedDays, 2);
