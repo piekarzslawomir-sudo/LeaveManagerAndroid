@@ -1,16 +1,21 @@
 package pl.leavemanager.android
 
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.*
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.DateRange
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.google.firebase.functions.FirebaseFunctions
+import java.time.Instant
 import java.time.LocalDate
+import java.time.ZoneOffset
 
 private data class RemoteLeaveRequest(
     val id: String,
@@ -38,6 +43,8 @@ fun EmployeeHomeScreen(email: String, onLogout: () -> Unit) {
     var message by remember { mutableStateOf("") }
     var messageIsError by remember { mutableStateOf(false) }
     var showForm by remember { mutableStateOf(false) }
+    var showStartDatePicker by remember { mutableStateOf(false) }
+    var showEndDatePicker by remember { mutableStateOf(false) }
     var startDate by remember { mutableStateOf(LocalDate.now().plusDays(7).toString()) }
     var endDate by remember { mutableStateOf(LocalDate.now().plusDays(11).toString()) }
     var note by remember { mutableStateOf("") }
@@ -144,13 +151,31 @@ fun EmployeeHomeScreen(email: String, onLogout: () -> Unit) {
                 Text("Nowy wniosek", style = MaterialTheme.typography.titleLarge)
                 Spacer(Modifier.height(8.dp))
                 OutlinedTextField(
-                    value = startDate, onValueChange = { startDate = it; message = "" },
-                    label = { Text("Data od (RRRR-MM-DD)") }, modifier = Modifier.fillMaxWidth(), singleLine = true
+                    value = startDate,
+                    onValueChange = {},
+                    readOnly = true,
+                    label = { Text("Data rozpoczęcia") },
+                    trailingIcon = {
+                        IconButton(onClick = { showStartDatePicker = true }) {
+                            Icon(Icons.Default.DateRange, contentDescription = "Wybierz datę rozpoczęcia")
+                        }
+                    },
+                    modifier = Modifier.fillMaxWidth().clickable { showStartDatePicker = true },
+                    singleLine = true
                 )
                 Spacer(Modifier.height(8.dp))
                 OutlinedTextField(
-                    value = endDate, onValueChange = { endDate = it; message = "" },
-                    label = { Text("Data do (RRRR-MM-DD)") }, modifier = Modifier.fillMaxWidth(), singleLine = true
+                    value = endDate,
+                    onValueChange = {},
+                    readOnly = true,
+                    label = { Text("Data zakończenia") },
+                    trailingIcon = {
+                        IconButton(onClick = { showEndDatePicker = true }) {
+                            Icon(Icons.Default.DateRange, contentDescription = "Wybierz datę zakończenia")
+                        }
+                    },
+                    modifier = Modifier.fillMaxWidth().clickable { showEndDatePicker = true },
+                    singleLine = true
                 )
                 Spacer(Modifier.height(8.dp))
                 OutlinedTextField(
@@ -205,6 +230,29 @@ fun EmployeeHomeScreen(email: String, onLogout: () -> Unit) {
                     Text("＋  Złóż wniosek urlopowy")
                 }
             }
+            if (showStartDatePicker) {
+                LeaveDatePickerDialog(
+                    initialDate = runCatching { LocalDate.parse(startDate) }.getOrDefault(LocalDate.now()),
+                    onDismiss = { showStartDatePicker = false },
+                    onDateSelected = { selected ->
+                        startDate = selected.toString()
+                        if (runCatching { LocalDate.parse(endDate).isBefore(selected) }.getOrDefault(false)) {
+                            endDate = selected.toString()
+                        }
+                        message = ""
+                    }
+                )
+            }
+            if (showEndDatePicker) {
+                LeaveDatePickerDialog(
+                    initialDate = runCatching { LocalDate.parse(endDate) }.getOrDefault(LocalDate.now()),
+                    onDismiss = { showEndDatePicker = false },
+                    onDateSelected = { selected ->
+                        endDate = selected.toString()
+                        message = ""
+                    }
+                )
+            }
             if (message.isNotBlank() && !showForm) {
                 Spacer(Modifier.height(8.dp))
                 Text(message, color = if (messageIsError) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary)
@@ -243,5 +291,37 @@ fun EmployeeHomeScreen(email: String, onLogout: () -> Unit) {
                 }
             }
         }
+    }
+}
+
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun LeaveDatePickerDialog(
+    initialDate: LocalDate,
+    onDismiss: () -> Unit,
+    onDateSelected: (LocalDate) -> Unit
+) {
+    val pickerState = rememberDatePickerState(
+        initialSelectedDateMillis = initialDate.atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli()
+    )
+    DatePickerDialog(
+        onDismissRequest = onDismiss,
+        confirmButton = {
+            TextButton(
+                enabled = pickerState.selectedDateMillis != null,
+                onClick = {
+                    pickerState.selectedDateMillis?.let { millis ->
+                        onDateSelected(Instant.ofEpochMilli(millis).atZone(ZoneOffset.UTC).toLocalDate())
+                    }
+                    onDismiss()
+                }
+            ) { Text("Wybierz") }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("Anuluj") }
+        }
+    ) {
+        DatePicker(state = pickerState)
     }
 }
