@@ -50,6 +50,9 @@ fun AdminHomeScreen(email: String, onLogout: () -> Unit) {
     var messageIsError by remember { mutableStateOf(false) }
     var pendingActiveChange by remember { mutableStateOf<Pair<AdminEmployee, Boolean>?>(null) }
     var employeeSearch by remember { mutableStateOf("") }
+    var departmentFilter by remember { mutableStateOf("Wszystkie") }
+    var roleFilter by remember { mutableStateOf("all") }
+    var activeFilter by remember { mutableStateOf("all") }
 
     fun loadEmployees() {
         loading = true
@@ -138,13 +141,23 @@ fun AdminHomeScreen(email: String, onLogout: () -> Unit) {
 
     LaunchedEffect(Unit) { loadEmployees() }
     val formScrollState = rememberScrollState()
-    val filteredEmployees = remember(employees, employeeSearch) {
+    val departmentOptions = remember(employees) {
+        listOf("Wszystkie") + employees.map { it.department }.filter { it.isNotBlank() }.distinct().sorted()
+    }
+    val filteredEmployees = remember(employees, employeeSearch, departmentFilter, roleFilter, activeFilter) {
         val query = employeeSearch.trim().lowercase(java.util.Locale.ROOT)
-        if (query.isBlank()) employees else employees.filter { employee ->
-            employee.displayName.lowercase(java.util.Locale.ROOT).contains(query) ||
+        employees.filter { employee ->
+            val matchesSearch = query.isBlank() ||
+                employee.displayName.lowercase(java.util.Locale.ROOT).contains(query) ||
                 employee.department.lowercase(java.util.Locale.ROOT).contains(query) ||
                 employee.uid.lowercase(java.util.Locale.ROOT).contains(query) ||
                 employee.managerUid.lowercase(java.util.Locale.ROOT).contains(query)
+            val matchesDepartment = departmentFilter == "Wszystkie" || employee.department == departmentFilter
+            val matchesRole = roleFilter == "all" || employee.role == roleFilter
+            val matchesActive = activeFilter == "all" ||
+                (activeFilter == "active" && employee.active) ||
+                (activeFilter == "inactive" && !employee.active)
+            matchesSearch && matchesDepartment && matchesRole && matchesActive
         }
     }
 
@@ -332,6 +345,31 @@ fun AdminHomeScreen(email: String, onLogout: () -> Unit) {
                 modifier = Modifier.fillMaxWidth(),
                 singleLine = true
             )
+            Spacer(Modifier.height(6.dp))
+            Text("Dział", style = MaterialTheme.typography.labelLarge)
+            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                departmentOptions.forEach { option ->
+                    FilterChip(
+                        selected = departmentFilter == option,
+                        onClick = { departmentFilter = option },
+                        label = { Text(option) }
+                    )
+                }
+            }
+            Text("Rola", style = MaterialTheme.typography.labelLarge)
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                FilterChip(selected = roleFilter == "all", onClick = { roleFilter = "all" }, label = { Text("Wszyscy") })
+                FilterChip(selected = roleFilter == "employee", onClick = { roleFilter = "employee" }, label = { Text("Pracownicy") })
+                FilterChip(selected = roleFilter == "manager", onClick = { roleFilter = "manager" }, label = { Text("Kierownicy") })
+            }
+            Text("Status konta", style = MaterialTheme.typography.labelLarge)
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                FilterChip(selected = activeFilter == "all", onClick = { activeFilter = "all" }, label = { Text("Wszystkie") })
+                FilterChip(selected = activeFilter == "active", onClick = { activeFilter = "active" }, label = { Text("Aktywne") })
+                FilterChip(selected = activeFilter == "inactive", onClick = { activeFilter = "inactive" }, label = { Text("Nieaktywne") })
+            }
+            Text("Wyniki: ${filteredEmployees.size} z ${employees.size}", style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant)
             Spacer(Modifier.height(8.dp))
             if (loading) {
                 Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
@@ -339,7 +377,7 @@ fun AdminHomeScreen(email: String, onLogout: () -> Unit) {
                 Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) { Text("Brak przypisanych pracowników.") }
             } else if (filteredEmployees.isEmpty()) {
                 Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
-                    Text("Nie znaleziono pracowników pasujących do wyszukiwania.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text("Brak pracowników spełniających wybrane kryteria.", color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             } else {
                 LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
