@@ -128,7 +128,7 @@ test("Firebase emulator end-to-end employee, manager and admin workflow", async 
     endDate: "2027-01-20",
     note: "Test nakładania terminów"
   });
-  assert.equal(overlapping.status, 400);
+  assert.equal(overlapping.status, 409);
   assert.equal(overlapping.body.error?.status, "ALREADY_EXISTS");
 
   // A request requiring 25 working days must fail after the balance falls to 24.
