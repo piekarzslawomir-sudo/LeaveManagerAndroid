@@ -71,7 +71,11 @@ test("Firebase emulator end-to-end employee, manager and admin workflow", async 
   assert.equal((await firestoreRequest("GET", `employees/${employee.uid}`, employeeToken)).status, 200);
   assert.equal((await firestoreRequest("GET", `leaveBalances/${employee.uid}`, employeeToken)).status, 200);
   assert.equal((await firestoreRequest("GET", `employees/${employee.uid}`, employee2.idToken)).status, 403);
-  assert.equal((await firestoreRequest("GET", `employees/${employee.uid}`, managerToken)).status, 200);\n  assert.equal((await firestoreRequest("GET", `employees/${employee.uid}`, outsider.idToken)).status, 403);\n  assert.equal((await firestoreRequest("GET", `employees/${outsider.uid}`, outsider.idToken)).status, 200);\n  assert.equal((await firestoreRequest("GET", `leaveBalances/${employee.uid}`, outsider.idToken)).status, 403);\n  assert.equal((await firestoreRequest("GET", `companies/demo-company`, outsider.idToken)).status, 403);
+  assert.equal((await firestoreRequest("GET", `employees/${employee.uid}`, managerToken)).status, 200);
+  assert.equal((await firestoreRequest("GET", `employees/${employee.uid}`, outsider.idToken)).status, 403);
+  assert.equal((await firestoreRequest("GET", `employees/${outsider.uid}`, outsider.idToken)).status, 200);
+  assert.equal((await firestoreRequest("GET", `leaveBalances/${employee.uid}`, outsider.idToken)).status, 403);
+  assert.equal((await firestoreRequest("GET", `companies/demo-company`, outsider.idToken)).status, 403);
   assert.equal((await firestoreRequest("PATCH", `leaveBalances/${employee.uid}?updateMask.fieldPaths=availableDays`, employeeToken, {
     fields: { availableDays: { integerValue: "999" } }
   })).status, 403);
@@ -87,7 +91,11 @@ test("Firebase emulator end-to-end employee, manager and admin workflow", async 
   const managerQueueBefore = resultOf(await callFunction("getPendingLeaveRequests", managerToken));
   assert.ok(managerQueueBefore.requests.some((item) => item.id === "demo-pending-request"));
 
-  const outsiderQueue = await callFunction("getPendingLeaveRequests", outsider.idToken);\n  assert.equal(outsiderQueue.status, 403);\n  assert.equal(outsiderQueue.body.error?.status, "PERMISSION_DENIED");\n\n  const forbiddenQueue = await callFunction("getPendingLeaveRequests", employeeToken);
+  const outsiderQueue = await callFunction("getPendingLeaveRequests", outsider.idToken);
+  assert.equal(outsiderQueue.status, 403);
+  assert.equal(outsiderQueue.body.error?.status, "PERMISSION_DENIED");
+
+  const forbiddenQueue = await callFunction("getPendingLeaveRequests", employeeToken);
   assert.equal(forbiddenQueue.status, 403);
   assert.equal(forbiddenQueue.body.error?.status, "PERMISSION_DENIED");
 
