@@ -121,15 +121,20 @@ fun LeaveManagerApp() {
     }
 
     LaunchedEffect(signedInEmail, signedInRole) {
-        if (signedInEmail != null && signedInRole != null) {
+        val sessionUid = auth.currentUser?.uid
+        if (signedInEmail != null && signedInRole != null && sessionUid != null) {
             FirebaseMessaging.getInstance().token
                 .addOnSuccessListener { token ->
-                    FirebaseFunctions.getInstance("europe-west1")
-                        .getHttpsCallable("registerFcmToken")
-                        .call(mapOf("token" to token))
-                        .addOnFailureListener { error ->
-                            android.util.Log.w("LeaveManager", "Nie udało się zarejestrować tokenu powiadomień.", error)
-                        }
+                    // Token retrieval is asynchronous; do not attach it to a
+                    // different account if the user signed out or switched sessions.
+                    if (auth.currentUser?.uid == sessionUid) {
+                        FirebaseFunctions.getInstance("europe-west1")
+                            .getHttpsCallable("registerFcmToken")
+                            .call(mapOf("token" to token))
+                            .addOnFailureListener { error ->
+                                android.util.Log.w("LeaveManager", "Nie udało się zarejestrować tokenu powiadomień.", error)
+                            }
+                    }
                 }
                 .addOnFailureListener { error ->
                     android.util.Log.w("LeaveManager", "Nie udało się pobrać tokenu powiadomień.", error)
