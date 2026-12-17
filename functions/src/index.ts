@@ -357,6 +357,58 @@ export const getPendingLeaveRequests = onCall(async (request) => {
 });
 
 
+export const getTeamLeaveCalendar = onCall(async (request) => {
+  const user = requireUser(request);
+  if (user.role !== "manager" && user.role !== "admin") {
+    throw new HttpsError("permission-denied", "Kalendarz nieobecności jest dostępny dla kierownika lub administratora.");
+  }
+  const month = (request.data as Record<string, unknown> | undefined)?.month;
+  if (typeof month !== "string" || !/^\d{4}-\d{2}$/.test(month)) {
+    throw new HttpsError("invalid-argument", "Miesiąc musi mieć format RRRR-MM.");
+  }
+  const parsedStart = parseDateOnly(`${month}-01`, "month");
+  const nextMonth = new Date(Date.UTC(parsedStart.getUTCFullYear(), parsedStart.getUTCMonth() + 1, 1));
+  const monthStart = dateKey(parsedStart);
+  const monthEnd = dateKey(new Date(nextMonth.getTime() - 86_400_000));
+  let employeesQuery = db.collection("employees")
+    .where("companyId", "==", user.companyId)
+    .where("active", "==", true);
+  if (user.role === "manager") employeesQuery = employeesQuery.where("managerUid", "==", user.uid);
+  const employeeSnapshot = await employeesQuery.limit(300).get();
+  const employeeByUid = new Map(employeeSnapshot.docs.map((doc) => [doc.id, {
+    displayName: String(doc.data().displayName ?? "Pracownik"),
+    department: String(doc.data().department ?? "")
+  }]));
+  const employeeUids = [...employeeByUid.keys()];
+  const requestDocs = [];
+  for (let offset = 0; offset < employeeUids.length; offset += 30) {
+    const chunk = employeeUids.slice(offset, offset + 30);
+    const snapshot = await db.collection("leaveRequests")
+      .where("companyId", "==", user.companyId)
+      .where("employeeUid", "in", chunk)
+      .where("status", "in", ["pending", "approved"])
+      .limit(500)
+      .get();
+    requestDocs.push(...snapshot.docs);
+  }
+  const absences = requestDocs.flatMap((doc) => {
+    const item = doc.data();
+    const employeeUid = String(item.employeeUid ?? "");
+    const employee = employeeByUid.get(employeeUid);
+    const startDate = String(item.startDate ?? "");
+    const endDate = String(item.endDate ?? "");
+    if (!employee || !/^\d{4}-\d{2}-\d{2}$/.test(startDate) ||
+        !/^\d{4}-\d{2}-\d{2}$/.test(endDate) ||
+        startDate > monthEnd || endDate < monthStart ||
+        (item.status !== "pending" && item.status !== "approved")) return [];
+    return [{
+      id: doc.id, employeeUid, employeeName: employee.displayName, department: employee.department,
+      startDate, endDate, workingDays: Number(item.workingDays ?? 0), status: item.status
+    }];
+  }).sort((a, b) => a.startDate.localeCompare(b.startDate) || a.employeeName.localeCompare(b.employeeName, "pl"));
+  return { month, monthStart, monthEnd, absences };
+});
+
 export const getAdminDirectory = onCall(async (request) => {
   const user = requireUser(request);
   if (user.role !== "admin") {
