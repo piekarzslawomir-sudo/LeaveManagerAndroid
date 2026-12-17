@@ -129,6 +129,21 @@ test("Firebase emulator end-to-end employee, manager and admin workflow", async 
   assert.equal(submitted.workingDays, 2);
   assert.ok(submitted.requestId);
 
+  const employeeCalendarDenied = await callFunction("getTeamLeaveCalendar", employeeToken, { month: "2027-01" });
+  assert.equal(employeeCalendarDenied.status, 403);
+  assert.equal(employeeCalendarDenied.body.error?.status, "PERMISSION_DENIED");
+  const invalidCalendarMonth = await callFunction("getTeamLeaveCalendar", managerToken, { month: "2027-13" });
+  assert.equal(invalidCalendarMonth.status, 400);
+  assert.equal(invalidCalendarMonth.body.error?.status, "INVALID_ARGUMENT");
+  const managerCalendarBefore = resultOf(await callFunction("getTeamLeaveCalendar", managerToken, { month: "2027-01" }));
+  assert.equal(managerCalendarBefore.monthStart, "2027-01-01");
+  assert.equal(managerCalendarBefore.monthEnd, "2027-01-31");
+  assert.ok(managerCalendarBefore.absences.some((item) =>
+    item.id === "demo-pending-request" && item.employeeName === "Anna Testowa" && item.status === "pending"
+  ));
+  const adminCalendar = resultOf(await callFunction("getTeamLeaveCalendar", adminToken, { month: "2027-01" }));
+  assert.ok(adminCalendar.absences.some((item) => item.id === "demo-pending-request"));
+
   const managerQueueAfter = resultOf(await callFunction("getPendingLeaveRequests", managerToken));
   assert.ok(managerQueueAfter.requests.some((item) => item.id === submitted.requestId));
 
@@ -136,6 +151,11 @@ test("Firebase emulator end-to-end employee, manager and admin workflow", async 
     requestId: submitted.requestId
   }));
   assert.equal(approved.status, "approved");
+  const managerCalendarAfterApproval = resultOf(await callFunction("getTeamLeaveCalendar", managerToken, { month: "2027-01" }));
+  assert.ok(managerCalendarAfterApproval.absences.some((item) =>
+    item.id === submitted.requestId && item.status === "approved" && item.employeeName === "Anna Testowa"
+  ));
+
 
   const doubleApproval = await callFunction("approveLeaveRequest", managerToken, {
     requestId: submitted.requestId
