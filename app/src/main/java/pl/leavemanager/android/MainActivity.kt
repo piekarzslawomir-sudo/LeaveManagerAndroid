@@ -1,5 +1,9 @@
 package pl.leavemanager.android
 
+import android.Manifest
+import android.app.Activity
+import android.content.pm.PackageManager
+import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -10,12 +14,14 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.functions.FirebaseFunctions
+import com.google.firebase.messaging.FirebaseMessaging
 import java.time.LocalDate
 
 class MainActivity : ComponentActivity() {
@@ -48,6 +54,58 @@ fun LeaveManagerApp() {
     var signedInRole by remember { mutableStateOf<String?>(null) }
     var roleError by remember { mutableStateOf<String?>(null) }
     var roleRefreshAttempt by remember { mutableIntStateOf(0) }
+
+    fun performLogout() {
+        val tokenTask = FirebaseMessaging.getInstance().token
+        tokenTask.addOnCompleteListener { tokenResult ->
+            val token = if (tokenResult.isSuccessful) tokenResult.result else null
+            val finishLogout = {
+                auth.signOut()
+                signedInEmail = null
+                signedInRole = null
+                roleError = null
+                password = ""
+                message = ""
+            }
+            if (token.isNullOrBlank() || auth.currentUser == null) {
+                finishLogout()
+            } else {
+                FirebaseFunctions.getInstance("europe-west1")
+                    .getHttpsCallable("unregisterFcmToken")
+                    .call(mapOf("token" to token))
+                    .addOnCompleteListener { finishLogout() }
+            }
+        }
+    }
+
+    val context = LocalContext.current
+    LaunchedEffect(signedInEmail) {
+        if (signedInEmail != null && Build.VERSION.SDK_INT >= 33 &&
+            context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+        ) {
+            (context as? Activity)?.requestPermissions(
+                arrayOf(Manifest.permission.POST_NOTIFICATIONS),
+                1001
+            )
+        }
+    }
+
+    LaunchedEffect(signedInEmail, signedInRole) {
+        if (signedInEmail != null && signedInRole != null) {
+            FirebaseMessaging.getInstance().token
+                .addOnSuccessListener { token ->
+                    FirebaseFunctions.getInstance("europe-west1")
+                        .getHttpsCallable("registerFcmToken")
+                        .call(mapOf("token" to token))
+                        .addOnFailureListener { error ->
+                            android.util.Log.w("LeaveManager", "Nie udało się zarejestrować tokenu powiadomień.", error)
+                        }
+                }
+                .addOnFailureListener { error ->
+                    android.util.Log.w("LeaveManager", "Nie udało się pobrać tokenu powiadomień.", error)
+                }
+        }
+    }
 
     LaunchedEffect(signedInEmail, roleRefreshAttempt) {
         if (signedInEmail == null) {
@@ -94,13 +152,7 @@ fun LeaveManagerApp() {
                         Button(onClick = { roleRefreshAttempt++ }, modifier = Modifier.fillMaxWidth()) {
                             Text("Spróbuj ponownie")
                         }
-                        TextButton(onClick = {
-                            auth.signOut()
-                            signedInEmail = null
-                            signedInRole = null
-                            roleError = null
-                            password = ""
-                        }) { Text("Wyloguj") }
+                        TextButton(onClick = { performLogout() }) { Text("Wyloguj") }
                     }
                 }
                 signedInEmail != null && signedInRole == null -> {
@@ -111,39 +163,19 @@ fun LeaveManagerApp() {
                 signedInEmail != null && signedInRole == "admin" -> {
                     AdminHomeScreen(
                         email = signedInEmail.orEmpty(),
-                        onLogout = {
-                            auth.signOut()
-                            signedInEmail = null
-                            signedInRole = null
-                            roleError = null
-                            password = ""
-                            message = ""
-                        }
+                        onLogout = { performLogout() }
                     )
                 }
                 signedInEmail != null && signedInRole == "manager" -> {
                     ManagerHomeScreen(
                         email = signedInEmail.orEmpty(),
-                        onLogout = {
-                            auth.signOut()
-                            signedInEmail = null
-                            signedInRole = null
-                            roleError = null
-                            password = ""
-                            message = ""
-                        }
+                        onLogout = { performLogout() }
                     )
                 }
                 signedInEmail != null -> {
                     EmployeeHomeScreen(
                         email = signedInEmail.orEmpty(),
-                        onLogout = {
-                            auth.signOut()
-                            signedInEmail = null
-                            signedInRole = null
-                            password = ""
-                            message = ""
-                        }
+                        onLogout = { performLogout() }
                     )
                 }
                 else -> {
