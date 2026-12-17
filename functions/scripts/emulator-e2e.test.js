@@ -271,6 +271,26 @@ test("Firebase emulator end-to-end employee, manager and admin workflow", async 
     item.usedDays === 2 &&
     item.annualLimit === 26
   ), "Admin directory should return the employee profile and matching company balance");
+  assert.ok(adminDirectory.managers.some((item) => item.uid === manager.uid),
+    "Admin directory should expose all active managers independently of employee pagination");
+  const adminDirectoryPageOne = resultOf(await callFunction("getAdminDirectory", adminToken, { limit: 1 }));
+  assert.equal(adminDirectoryPageOne.employees.length, 1);
+  assert.ok(adminDirectoryPageOne.nextCursor, "Admin directory should return a cursor when more employees exist");
+  assert.ok(adminDirectoryPageOne.managers.some((item) => item.uid === manager.uid),
+    "Manager selection data must be complete on every directory page");
+  const adminDirectoryPageTwo = resultOf(await callFunction("getAdminDirectory", adminToken, {
+    limit: 1, cursor: adminDirectoryPageOne.nextCursor
+  }));
+  assert.equal(adminDirectoryPageTwo.employees.length, 1);
+  assert.notEqual(adminDirectoryPageOne.employees[0].uid, adminDirectoryPageTwo.employees[0].uid);
+  const adminDirectoryCrossCompanyCursor = await callFunction("getAdminDirectory", adminToken, {
+    cursor: outsider.uid
+  });
+  assert.equal(adminDirectoryCrossCompanyCursor.status, 400);
+  assert.equal(adminDirectoryCrossCompanyCursor.body.error?.status, "INVALID_ARGUMENT");
+  const invalidAdminDirectoryLimit = await callFunction("getAdminDirectory", adminToken, { limit: 101 });
+  assert.equal(invalidAdminDirectoryLimit.status, 400);
+  assert.equal(invalidAdminDirectoryLimit.body.error?.status, "INVALID_ARGUMENT");
   assert.ok(adminDirectory.auditLogs.some((item) => item.targetId === submitted.requestId));
   const matchingAudit = adminDirectory.auditLogs.find((item) => item.targetId === submitted.requestId);
   assert.ok(matchingAudit?.id, "Admin audit entry should expose its document ID");
