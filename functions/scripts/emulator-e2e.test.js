@@ -55,10 +55,11 @@ function resultOf(response) {
 }
 
 test("Firebase emulator end-to-end employee, manager and admin workflow", async () => {
-  const [employee, employee2, manager, admin, outsider, unverified] = await Promise.all([
+  const [employee, employee2, manager, manager2, admin, outsider, unverified] = await Promise.all([
     signIn("pracownik1@leavemanager.test"),
     signIn("pracownik2@leavemanager.test"),
     signIn("manager@leavemanager.test"),
+    signIn("manager2@leavemanager.test"),
     signIn("admin@leavemanager.test"),
     signIn("pracownik-inna-firma@leavemanager.test"),
     signIn("niezweryfikowany@leavemanager.test")
@@ -375,4 +376,18 @@ test("Firebase emulator end-to-end employee, manager and admin workflow", async 
   });
   assert.equal(crossCompanyDeactivation.status, 403);
   assert.equal(crossCompanyDeactivation.body.error?.status, "PERMISSION_DENIED");
+
+  // Reassignment must revoke the former manager's direct Firestore access and
+  // make historical requests visible to the newly assigned manager.
+  const reassigned = resultOf(await callFunction("saveEmployeeProfile", adminToken, {
+    uid: employee.uid, displayName: "Anna Testowa", department: "Produkcja",
+    managerUid: manager2.uid, role: "employee", annualLimit: 26
+  }));
+  assert.equal(reassigned.status, "saved");
+  assert.equal((await firestoreRequest("GET", "leaveRequests/demo-pending-request", managerToken)).status, 403);
+  assert.equal((await firestoreRequest("GET", "leaveRequests/demo-pending-request", manager2.idToken)).status, 200);
+  const formerManagerRequests = resultOf(await callFunction("getManagerLeaveRequests", managerToken, { status: "all" }));
+  assert.ok(!formerManagerRequests.requests.some((item) => item.id === "demo-pending-request"));
+  const newManagerRequests = resultOf(await callFunction("getManagerLeaveRequests", manager2.idToken, { status: "all" }));
+  assert.ok(newManagerRequests.requests.some((item) => item.id === "demo-pending-request"));
 });
