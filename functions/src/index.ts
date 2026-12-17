@@ -378,10 +378,15 @@ export const getManagerLeaveRequests = onCall(async (request) => {
   if (requestedStatus !== "all") query = query.where("status", "==", requestedStatus);
 
   const cursorId = data.cursor;
-  if (cursorId !== undefined && cursorId !== null) {
-    if (typeof cursorId !== "string" || !cursorId || cursorId.length > 1500) {
-      throw new HttpsError("invalid-argument", "Nieprawidłowy kursor stronicowania.");
-    }
+  if (cursorId !== undefined && cursorId !== null &&
+      (typeof cursorId !== "string" || !cursorId || cursorId.length > 1500)) {
+    throw new HttpsError("invalid-argument", "Nieprawidłowy kursor stronicowania.");
+  }
+
+  let orderedQuery = query
+    .orderBy("createdAt", "desc")
+    .orderBy(FieldPath.documentId(), "desc");
+  if (typeof cursorId === "string") {
     const cursorSnapshot = await db.collection("leaveRequests").doc(cursorId).get();
     const cursorData = cursorSnapshot.data();
     if (!cursorSnapshot.exists || cursorData?.companyId !== user.companyId ||
@@ -389,14 +394,10 @@ export const getManagerLeaveRequests = onCall(async (request) => {
         (requestedStatus !== "all" && cursorData?.status !== requestedStatus)) {
       throw new HttpsError("invalid-argument", "Kursor nie należy do wybranego zakresu wniosków.");
     }
-    query = query.startAfter(cursorSnapshot);
+    orderedQuery = orderedQuery.startAfter(cursorSnapshot);
   }
 
-  const snapshot = await query
-    .orderBy("createdAt", "desc")
-    .orderBy(FieldPath.documentId(), "desc")
-    .limit(pageSize + 1)
-    .get();
+  const snapshot = await orderedQuery.limit(pageSize + 1).get();
   const hasMore = snapshot.docs.length > pageSize;
   const pageDocs = snapshot.docs.slice(0, pageSize);
   const employeeUids = [...new Set(pageDocs
