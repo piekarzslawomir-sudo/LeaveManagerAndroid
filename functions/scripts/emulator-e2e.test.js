@@ -255,7 +255,7 @@ test("Firebase emulator end-to-end employee, manager and admin workflow", async 
   }));
   assert.equal(employeePageTwo.requests.length, 1);
   assert.notEqual(employeePageTwo.requests[0].id, employeePageOne.requests[0].id);
-  const employeeCrossUserCursor = await callFunction("getMyLeaveData", outsiderToken, {
+  const employeeCrossUserCursor = await callFunction("getMyLeaveData", outsider.idToken, {
     cursor: employeePageOne.nextCursor
   });
   assert.equal(employeeCrossUserCursor.status, 400);
