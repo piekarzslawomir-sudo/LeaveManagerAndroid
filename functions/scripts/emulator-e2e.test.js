@@ -109,6 +109,19 @@ test("Firebase emulator end-to-end employee, manager and admin workflow", async 
   assert.equal(employeeData.balance.availableDays, 26);
   assert.equal(employeeData.employee.displayName, "Anna Testowa");
 
+  const employeeManagerListDenied = await callFunction("getManagerLeaveRequests", employeeToken, { status: "all" });
+  assert.equal(employeeManagerListDenied.status, 403);
+  assert.equal(employeeManagerListDenied.body.error?.status, "PERMISSION_DENIED");
+  const invalidManagerStatus = await callFunction("getManagerLeaveRequests", managerToken, { status: "cancelled" });
+  assert.equal(invalidManagerStatus.status, 400);
+  assert.equal(invalidManagerStatus.body.error?.status, "INVALID_ARGUMENT");
+  const managerAllRequestsBefore = resultOf(await callFunction("getManagerLeaveRequests", managerToken, { status: "all" }));
+  assert.ok(managerAllRequestsBefore.requests.some((item) => item.id === "demo-pending-request" && item.status === "pending"));
+  const managerPendingOnly = resultOf(await callFunction("getManagerLeaveRequests", managerToken, { status: "pending" }));
+  assert.ok(managerPendingOnly.requests.every((item) => item.status === "pending"));
+  const adminAllRequests = resultOf(await callFunction("getManagerLeaveRequests", adminToken, { status: "all" }));
+  assert.ok(adminAllRequests.requests.some((item) => item.id === "demo-pending-request"));
+
   const managerQueueBefore = resultOf(await callFunction("getPendingLeaveRequests", managerToken));
   assert.ok(managerQueueBefore.requests.some((item) => item.id === "demo-pending-request"));
 
@@ -151,6 +164,11 @@ test("Firebase emulator end-to-end employee, manager and admin workflow", async 
     requestId: submitted.requestId
   }));
   assert.equal(approved.status, "approved");
+  const managerApprovedRequests = resultOf(await callFunction("getManagerLeaveRequests", managerToken, { status: "approved" }));
+  assert.ok(managerApprovedRequests.requests.some((item) => item.id === submitted.requestId && item.status === "approved"));
+  const managerPendingAfterApproval = resultOf(await callFunction("getManagerLeaveRequests", managerToken, { status: "pending" }));
+  assert.ok(!managerPendingAfterApproval.requests.some((item) => item.id === submitted.requestId));
+
   const managerCalendarAfterApproval = resultOf(await callFunction("getTeamLeaveCalendar", managerToken, { month: "2027-01" }));
   assert.ok(managerCalendarAfterApproval.absences.some((item) =>
     item.id === submitted.requestId && item.status === "approved" && item.employeeName === "Anna Testowa"
