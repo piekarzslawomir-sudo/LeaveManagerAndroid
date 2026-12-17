@@ -7,24 +7,24 @@ Aplikacja Android do zarządzania urlopami pracowników jednej firmy (docelowo o
 - Uwierzytelnianie: Firebase Authentication (Email/Password)
 - Dane: Cloud Firestore
 - Operacje zaufane: Firebase Cloud Functions
-- Powiadomienia: Firebase Cloud Messaging
+- Powiadomienia push: biblioteka Firebase Cloud Messaging jest dodana; rejestracja tokenów i wysyłka powiadomień nie są jeszcze aktywne.
 - CI: GitHub Actions (testy i budowanie debug APK)
 
 ## Aktualny stan
-- Logowanie i rejestracja Firebase Authentication (e-mail/hasło) z wymaganą weryfikacją adresu e-mail.
+- Logowanie, rejestracja, reset hasła i wymagana weryfikacja adresu e-mail przez Firebase Authentication (e-mail/hasło).
 - Pracownik: pobieranie profilu, salda i historii wniosków z Cloud Functions; składanie wniosku przez backend.
 - Kierownik: lista oczekujących wniosków oraz zatwierdzanie/odrzucanie wniosków podległych pracowników.
-- Administrator: katalog pracowników, przypisywanie profilu, działu, kierownika, roli pracownik/kierownik oraz rocznego limitu urlopu.
+- Administrator: katalog do 300 pracowników, edycja profili, przypisywanie działu i kierownika, role pracownik/kierownik, limity urlopu, aktywacja/dezaktywacja kont, zarządzanie działami i świętami firmowymi oraz podgląd audytu.
 - Role są odczytywane ze zweryfikowanych Firebase custom claims. Panel administratora nie pozwala nadawać kolejnej roli administratora.
 - Salda i wnioski są zmieniane wyłącznie przez zaufane Cloud Functions.
 - Demonstracyjny pulpit nadal działa lokalnie i nie zapisuje danych w Firestore.
 - Obliczanie dni roboczych pomija weekendy i ustawowe święta w Polsce oraz święta firmowe zapisane w Firestore.
-- Testy jednostkowe kalkulatora i workflow GitHub Actions dla Androida oraz kompilacji Cloud Functions.
+- Testy jednostkowe domeny urlopowej i testy integracyjne E2E w Firebase Emulator Suite: izolacja firm, reguły Firestore, składanie, zatwierdzanie i odrzucanie wniosków, nakładanie terminów, saldo oraz operacje administratora. GitHub Actions buduje również debug APK.
 - Reguły Firestore w trybie restrykcyjnym; indeksy wymagane przez zapytania są opisane w `firestore.indexes.json`.
 - Konfiguracja Android Firebase (`app/google-services.json`) jest dodana; w Firebase Console trzeba włączyć dostawcę E-mail/hasło.
 - Konta Firebase Authentication muszą zostać wcześniej utworzone i zweryfikować adres e-mail. Administrator przypisuje istniejące konto do firmy, podając jego UID.
 
-## Role i model danych (plan)
+## Role i model danych
 Role przekazywane w zweryfikowanych Firebase custom claims:
 - `employee` – pracownik widzi własny profil, saldo i wnioski.
 - `manager` – dodatkowo widzi wnioski podległych pracowników i może podejmować decyzje.
@@ -32,7 +32,7 @@ Role przekazywane w zweryfikowanych Firebase custom claims:
 
 Kolekcje Firestore:
 - `companies/{companyId}` – ustawienia firmy.
-- `employees/{uid}` – profil pracownika; `companyId`, `managerUid`, `departmentId`, `active`.
+- `employees/{uid}` – profil pracownika; `companyId`, `managerUid`, `department`, `role`, `active`.
 - `departments/{departmentId}` – działy firmy.
 - `leaveRequests/{requestId}` – wnioski; `companyId`, `employeeUid`, `managerUid`, daty, liczba dni, status i znaczniki czasu.
 - `leaveBalances/{employeeUid}` – saldo pracownika.
@@ -43,7 +43,7 @@ Kolekcje Firestore:
 - Hasła przechowuje wyłącznie Firebase Authentication – nigdy Firestore.
 - Klient nie może bezpośrednio tworzyć, zatwierdzać ani odrzucać wniosków.
 - Klient nie może zmieniać sald ani dziennika audytowego.
-- Decyzje kierownika, sprawdzanie nakładania się urlopów i zmiany sald będą wykonywane przez Cloud Functions z użyciem transakcji.
+- Decyzje kierownika, sprawdzanie nakładania się urlopów, walidacja salda i jego aktualizacja są wykonywane przez Cloud Functions z użyciem transakcji.
 - Reguły `firestore.rules` domyślnie odmawiają dostępu; odczyt wymaga uwierzytelnienia i zgodności firmy/roli.
 
 ## Konfiguracja Firebase
@@ -57,7 +57,7 @@ Kolekcje Firestore:
 8. W katalogu `functions/` wykonaj `npm install`, a następnie z katalogu głównego `firebase deploy --only functions,firestore:rules`.
 9. Administrator projektu może ustawić custom claims konta poleceniem `node functions/scripts/set-user-claims.js <uid> <companyId> <employee|manager|admin>`, po wcześniejszym ustawieniu `GOOGLE_APPLICATION_CREDENTIALS` na lokalny klucz konta serwisowego. Klucza nie wolno dodawać do repozytorium. Po zmianie ról użytkownik musi odświeżyć token logowania.
 
-Funkcje callable: `submitLeaveRequest`, `getMyLeaveData`, `getPendingLeaveRequests`, `approveLeaveRequest`, `rejectLeaveRequest`, `getAdminDirectory`, `saveEmployeeProfile`. Działają w regionie `europe-west1`. Kierownik rozpatruje wyłącznie wnioski podległych osób. Administrator może konfigurować profile pracowników i kierowników oraz ich limity. Konto Firebase Authentication musi już istnieć i mieć potwierdzony e-mail; aplikacja nie tworzy automatycznie kont ani administratorów.
+Funkcje callable: `submitLeaveRequest`, `getMyLeaveData`, `getPendingLeaveRequests`, `approveLeaveRequest`, `rejectLeaveRequest`, `getAdminDirectory`, `saveEmployeeProfile`, `setEmployeeActive`, `saveDepartment`, `deleteDepartment`, `saveCompanyHoliday`, `deleteCompanyHoliday`. Działają w regionie `europe-west1`. Kierownik rozpatruje wyłącznie wnioski podległych osób. Administrator może konfigurować profile pracowników i kierowników oraz ich limity. Konto Firebase Authentication musi już istnieć i mieć potwierdzony e-mail; aplikacja nie tworzy automatycznie kont ani administratorów.
 
 ## Testowe konta lokalne (Firebase Emulator Suite)
 
@@ -90,7 +90,7 @@ Repozytorium zawiera seed danych demonstracyjnych. Konta testowe są tworzone wy
 | Pracownik 1 | `pracownik1@leavemanager.test` |
 | Pracownik 2 | `pracownik2@leavemanager.test` |
 
-Tożsamości i dane są zapisywane wyłącznie w lokalnych emulatorach na komputerze — mimo użycia tego samego identyfikatora projektu nie są wysyłane do usług Firebase w chmurze. Nie używaj tych haseł ani adresów w prawdziwej firmie.
+Dodatkowe konto `pracownik-inna-firma@leavemanager.test` należy do odrębnej firmy testowej i służy do sprawdzania izolacji danych między firmami. Tożsamości i dane są zapisywane wyłącznie w lokalnych emulatorach lub tymczasowym środowisku CI — mimo użycia tego samego identyfikatora projektu nie są wysyłane do produkcyjnego Firebase. Nie używaj tych haseł ani adresów w prawdziwej firmie.
 
 ## Obliczanie urlopu
 Kalkulator uwzględnia soboty, niedziele i ustawowe święta w Polsce, w tym ruchome święta wyznaczane od daty Wielkanocy. Dodatkowe dni wolne ustalane przez pracodawcę muszą być dodane do firmowego kalendarza; nie są automatycznie wyprowadzane z sobotnich świąt.
