@@ -54,6 +54,7 @@ fun ManagerHomeScreen(email: String, isAdmin: Boolean = false, onLogout: () -> U
     var calendarMonth by remember { mutableStateOf(YearMonth.now()) }
     var calendarAbsences by remember { mutableStateOf<List<TeamAbsence>>(emptyList()) }
     var calendarLoading by remember { mutableStateOf(true) }
+    var calendarLoadGeneration by remember { mutableStateOf(0) }
     var selectedCalendarDay by remember { mutableStateOf<LocalDate?>(null) }
 
     fun loadRequests(status: String = requestStatusFilter, cursor: String? = null) {
@@ -103,9 +104,12 @@ fun ManagerHomeScreen(email: String, isAdmin: Boolean = false, onLogout: () -> U
     }
 
     fun loadCalendar(month: YearMonth = calendarMonth) {
+        calendarLoadGeneration += 1
+        val generation = calendarLoadGeneration
         calendarLoading = true
         functions.getHttpsCallable("getTeamLeaveCalendar").call(mapOf("month" to month.toString()))
             .addOnSuccessListener { result ->
+                if (generation != calendarLoadGeneration) return@addOnSuccessListener
                 @Suppress("UNCHECKED_CAST")
                 val root = result.getData() as? Map<String, Any?>
                 val raw = root?.get("absences") as? List<Map<String, Any?>>
@@ -121,6 +125,7 @@ fun ManagerHomeScreen(email: String, isAdmin: Boolean = false, onLogout: () -> U
                 calendarLoading = false
             }
             .addOnFailureListener { error ->
+                if (generation != calendarLoadGeneration) return@addOnFailureListener
                 calendarLoading = false
                 message = error.localizedMessage ?: "Nie udało się pobrać kalendarza nieobecności."
                 messageIsError = true
