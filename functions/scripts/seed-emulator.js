@@ -56,6 +56,11 @@ async function main() {
     createdAt: FieldValue.serverTimestamp()
   }, { merge: true });
 
+  await db.collection("companies").doc("other-company").set({
+    name: "Druga firma testowa",
+    createdAt: FieldValue.serverTimestamp()
+  }, { merge: true });
+
   await db.collection("departments").doc("demo-production").set({
     companyId, name: "Produkcja", active: true,
     createdAt: FieldValue.serverTimestamp(), updatedAt: FieldValue.serverTimestamp()
@@ -97,11 +102,13 @@ async function main() {
     updatedAt: FieldValue.serverTimestamp()
   }, { merge: true });
 
-  console.log("\nUtworzono/odświeżono konta WYŁĄCZNIE w emulatorze:");
+  console.log("
+Utworzono/odświeżono konta WYŁĄCZNIE w emulatorze:");
   for (const account of accounts) {
     console.log(account.role + " | " + account.email + " | " + password + " | UID: " + users[account.key].uid);
   }
-  console.log("\nFirma: " + companyId);
+  console.log("
+Firma: " + companyId);
   console.log("Dodano profile i salda pracowników w dwóch odizolowanych firmach oraz przykładowy wniosek.");
   console.log("Te konta nie istnieją w produkcyjnym Firebase i nie można ich tam użyć.");
 }
