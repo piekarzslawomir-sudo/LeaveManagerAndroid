@@ -2,6 +2,8 @@ package pl.leavemanager.android
 
 import android.Manifest
 import android.app.Activity
+import android.app.NotificationChannel
+import android.app.NotificationManager
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
@@ -33,6 +35,17 @@ class MainActivity : ComponentActivity() {
             FirebaseAuth.getInstance().useEmulator(emulatorHost, 9099)
             FirebaseFirestore.getInstance().useEmulator(emulatorHost, 8080)
             FirebaseFunctions.getInstance("europe-west1").useEmulator(emulatorHost, 5001)
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            getSystemService(NotificationManager::class.java).createNotificationChannel(
+                NotificationChannel(
+                    "leave_updates",
+                    "Powiadomienia urlopowe",
+                    NotificationManager.IMPORTANCE_DEFAULT
+                ).apply {
+                    description = "Informacje o nowych i rozpatrzonych wnioskach urlopowych."
+                }
+            )
         }
         setContent { LeaveManagerApp() }
     }
