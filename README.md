@@ -90,6 +90,7 @@ Repozytorium zawiera seed danych demonstracyjnych. Konta testowe są tworzone wy
 | Kierownik | `manager@leavemanager.test` |
 | Pracownik 1 | `pracownik1@leavemanager.test` |
 | Pracownik 2 | `pracownik2@leavemanager.test` |
+| Pracownik innej firmy | `pracownik-inna-firma@leavemanager.test` |
 
 Dodatkowe konto `pracownik-inna-firma@leavemanager.test` należy do odrębnej firmy testowej i służy do sprawdzania izolacji danych między firmami. Tożsamości i dane są zapisywane wyłącznie w lokalnych emulatorach lub tymczasowym środowisku CI — mimo użycia tego samego identyfikatora projektu nie są wysyłane do produkcyjnego Firebase. Nie używaj tych haseł ani adresów w prawdziwej firmie.
 
