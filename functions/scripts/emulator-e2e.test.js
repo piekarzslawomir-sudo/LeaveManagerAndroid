@@ -377,14 +377,28 @@ test("Firebase emulator end-to-end employee, manager and admin workflow", async 
   assert.equal(crossCompanyDeactivation.status, 403);
   assert.equal(crossCompanyDeactivation.body.error?.status, "PERMISSION_DENIED");
 
-  // Keep a pending request open while the employee is reassigned.
+  // An employee cannot be reassigned while a request is pending.
   const reassignmentPending = resultOf(await callFunction("submitLeaveRequest", employeeToken, {
     startDate: "2027-05-10", endDate: "2027-05-11", note: "Wniosek oczekujący przy zmianie kierownika"
   }));
   assert.equal(reassignmentPending.status, "pending");
+  const blockedReassignment = await callFunction("saveEmployeeProfile", adminToken, {
+    uid: employee.uid, displayName: "Anna Testowa", department: "Produkcja",
+    managerUid: manager2.uid, role: "employee", annualLimit: 26
+  });
+  assert.equal(blockedReassignment.status, 400);
+  assert.equal(blockedReassignment.body.error?.status, "FAILED_PRECONDITION");
+  const currentManagerPendingQueue = resultOf(await callFunction("getPendingLeaveRequests", managerToken));
+  assert.ok(currentManagerPendingQueue.requests.some((item) => item.id === reassignmentPending.requestId));
+  const otherManagerPendingQueue = resultOf(await callFunction("getPendingLeaveRequests", manager2.idToken));
+  assert.ok(!otherManagerPendingQueue.requests.some((item) => item.id === reassignmentPending.requestId));
+  const pendingRequestRejected = resultOf(await callFunction("rejectLeaveRequest", managerToken, {
+    requestId: reassignmentPending.requestId
+  }));
+  assert.equal(pendingRequestRejected.status, "rejected");
 
-  // Reassignment must revoke the former manager's direct Firestore access and
-  // make historical requests visible to the newly assigned manager.
+  // Once pending requests are resolved, reassignment revokes the former
+  // manager's direct Firestore access and moves historical visibility.
   const reassigned = resultOf(await callFunction("saveEmployeeProfile", adminToken, {
     uid: employee.uid, displayName: "Anna Testowa", department: "Produkcja",
     managerUid: manager2.uid, role: "employee", annualLimit: 26
@@ -399,16 +413,8 @@ test("Firebase emulator end-to-end employee, manager and admin workflow", async 
   const formerManagerPendingQueue = resultOf(await callFunction("getPendingLeaveRequests", managerToken));
   assert.ok(!formerManagerPendingQueue.requests.some((item) => item.id === reassignmentPending.requestId));
   const newManagerPendingQueue = resultOf(await callFunction("getPendingLeaveRequests", manager2.idToken));
-  assert.ok(newManagerPendingQueue.requests.some((item) => item.id === reassignmentPending.requestId));
-  const formerManagerDecision = await callFunction("rejectLeaveRequest", managerToken, {
-    requestId: reassignmentPending.requestId
-  });
-  assert.equal(formerManagerDecision.status, 403);
-  assert.equal(formerManagerDecision.body.error?.status, "PERMISSION_DENIED");
-  const newManagerDecision = resultOf(await callFunction("rejectLeaveRequest", manager2.idToken, {
-    requestId: reassignmentPending.requestId
-  }));
-  assert.equal(newManagerDecision.status, "rejected");
+  assert.ok(!newManagerPendingQueue.requests.some((item) => item.id === reassignmentPending.requestId));
+  assert.ok(newManagerRequests.requests.some((item) => item.id === reassignmentPending.requestId));
   // Reassigned employees' historical records must not create empty pages for
   // the former manager when older requests still belong to their current team.
   const formerManagerVisiblePage = resultOf(await callFunction("getManagerLeaveRequests", managerToken, {
