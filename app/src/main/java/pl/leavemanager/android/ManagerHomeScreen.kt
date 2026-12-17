@@ -254,8 +254,18 @@ fun ManagerHomeScreen(email: String, isAdmin: Boolean = false, onLogout: () -> U
                 CircularProgressIndicator()
             }
         } else if (visibleRequests.isEmpty()) {
-            Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
+            Column(Modifier.fillMaxWidth().weight(1f), horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.Center) {
                 Text("Brak wniosków dla wybranych filtrów.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                if (nextCursor != null) {
+                    OutlinedButton(
+                        onClick = { loadRequests(requestStatusFilter, nextCursor) },
+                        enabled = !loadingMore
+                    ) {
+                        if (loadingMore) CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
+                        else Text("Załaduj kolejne wnioski")
+                    }
+                }
             }
         } else {
             LazyColumn(
