@@ -259,15 +259,35 @@ export const getMyLeaveData = onCall(async (request) => {
   const user = requireUser(request);
   const employeeRef = db.collection("employees").doc(user.uid);
   const balanceRef = db.collection("leaveBalances").doc(user.uid);
-  const requestsQuery = db.collection("leaveRequests")
+  const data = (request.data ?? {}) as Record<string, unknown>;
+  const pageSize = data.limit === undefined ? 50 : Number(data.limit);
+  if (!Number.isInteger(pageSize) || pageSize < 1 || pageSize > 100) {
+    throw new HttpsError("invalid-argument", "Limit strony musi być liczbą całkowitą od 1 do 100.");
+  }
+  const cursorId = data.cursor;
+  if (cursorId !== undefined && cursorId !== null &&
+      (typeof cursorId !== "string" || !cursorId || cursorId.length > 1500)) {
+    throw new HttpsError("invalid-argument", "Nieprawidłowy kursor stronicowania.");
+  }
+
+  let requestsQuery = db.collection("leaveRequests")
     .where("companyId", "==", user.companyId)
     .where("employeeUid", "==", user.uid)
-    .limit(50);
-
+    .orderBy("createdAt", "desc")
+    .orderBy(FieldPath.documentId(), "desc");
+  if (typeof cursorId === "string") {
+    const cursorSnapshot = await db.collection("leaveRequests").doc(cursorId).get();
+    const cursorData = cursorSnapshot.data();
+    if (!cursorSnapshot.exists || cursorData?.companyId !== user.companyId ||
+        cursorData?.employeeUid !== user.uid) {
+      throw new HttpsError("invalid-argument", "Kursor nie należy do historii tego pracownika.");
+    }
+    requestsQuery = requestsQuery.startAfter(cursorSnapshot);
+  }
   const [employeeSnap, balanceSnap, requestsSnap] = await Promise.all([
     employeeRef.get(),
     balanceRef.get(),
-    requestsQuery.get()
+    requestsQuery.limit(pageSize + 1).get()
   ]);
 
   if (!employeeSnap.exists || employeeSnap.data()?.companyId !== user.companyId ||
@@ -280,7 +300,9 @@ export const getMyLeaveData = onCall(async (request) => {
 
   const employee = employeeSnap.data()!;
   const balance = balanceSnap.data()!;
-  const requests = requestsSnap.docs.map((doc) => {
+  const hasMore = requestsSnap.docs.length > pageSize;
+  const pageDocs = requestsSnap.docs.slice(0, pageSize);
+  const requests = pageDocs.map((doc) => {
     const item = doc.data();
     const createdAt = item.createdAt && typeof item.createdAt.toMillis === "function"
       ? item.createdAt.toMillis()
@@ -309,7 +331,9 @@ export const getMyLeaveData = onCall(async (request) => {
       usedDays: Number(balance.usedDays ?? 0),
       annualLimit: Number(balance.annualLimit ?? 0)
     },
-    requests
+    requests,
+    nextCursor: hasMore ? pageDocs[pageDocs.length - 1].id : null,
+    hasMore
   };
 });
 
