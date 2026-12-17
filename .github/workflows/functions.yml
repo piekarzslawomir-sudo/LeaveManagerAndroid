@@ -33,9 +33,22 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: "22"
+      - name: Set up Java for Firebase emulators
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
       - name: Install dependencies
         run: npm install --prefix functions
+      - name: Install Firebase CLI
+        run: npm install --global firebase-tools
       - name: Validate Firebase JSON configuration
         run: node -e "JSON.parse(require('fs').readFileSync('firebase.json', 'utf8')); JSON.parse(require('fs').readFileSync('firestore.indexes.json', 'utf8'));"
       - name: Build Cloud Functions and run unit tests
         run: npm test --prefix functions
+      - name: Run Firebase Emulator end-to-end tests
+        run: >-
+          firebase emulators:exec
+          --project leavemanager-a31a2
+          --only auth,firestore,functions
+          "GCLOUD_PROJECT=leavemanager-a31a2 FIREBASE_AUTH_EMULATOR_HOST=127.0.0.1:9099 FIRESTORE_EMULATOR_HOST=127.0.0.1:8080 npm --prefix functions run seed:emulator && npm --prefix functions run test:emulator"
