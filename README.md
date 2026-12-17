@@ -7,7 +7,7 @@ Aplikacja Android do zarządzania urlopami pracowników jednej firmy (docelowo o
 - Uwierzytelnianie: Firebase Authentication (Email/Password)
 - Dane: Cloud Firestore
 - Operacje zaufane: Firebase Cloud Functions
-- Powiadomienia push: biblioteka Firebase Cloud Messaging jest dodana; rejestracja tokenów i wysyłka powiadomień nie są jeszcze aktywne.
+- Powiadomienia push: Firebase Cloud Messaging; tokeny urządzeń rejestruje i usuwa backend, a wysyłka powiadomień nie blokuje transakcji urlopowych.
 - CI: GitHub Actions (testy i budowanie debug APK)
 
 ## Aktualny stan
@@ -18,6 +18,7 @@ Aplikacja Android do zarządzania urlopami pracowników jednej firmy (docelowo o
 - Role są odczytywane ze zweryfikowanych Firebase custom claims. Panel administratora nie pozwala nadawać kolejnej roli administratora.
 - Salda i wnioski są zmieniane wyłącznie przez zaufane Cloud Functions.
 - Demonstracyjny pulpit nadal działa lokalnie i nie zapisuje danych w Firestore.
+- Powiadomienia push dla kierownika po złożeniu wniosku oraz dla pracownika po zatwierdzeniu lub odrzuceniu; aplikacja prosi o zgodę na powiadomienia i wyrejestrowuje token przy wylogowaniu.
 - Obliczanie dni roboczych pomija weekendy i ustawowe święta w Polsce oraz święta firmowe zapisane w Firestore.
 - Testy jednostkowe domeny urlopowej i testy integracyjne E2E w Firebase Emulator Suite: izolacja firm, reguły Firestore, składanie, zatwierdzanie i odrzucanie wniosków, nakładanie terminów, saldo oraz operacje administratora. GitHub Actions buduje również debug APK.
 - Reguły Firestore w trybie restrykcyjnym; indeksy wymagane przez zapytania są opisane w `firestore.indexes.json`.
@@ -57,7 +58,7 @@ Kolekcje Firestore:
 8. W katalogu `functions/` wykonaj `npm install`, a następnie z katalogu głównego `firebase deploy --only functions,firestore:rules`.
 9. Administrator projektu może ustawić custom claims konta poleceniem `node functions/scripts/set-user-claims.js <uid> <companyId> <employee|manager|admin>`, po wcześniejszym ustawieniu `GOOGLE_APPLICATION_CREDENTIALS` na lokalny klucz konta serwisowego. Klucza nie wolno dodawać do repozytorium. Po zmianie ról użytkownik musi odświeżyć token logowania.
 
-Funkcje callable: `submitLeaveRequest`, `getMyLeaveData`, `getPendingLeaveRequests`, `approveLeaveRequest`, `rejectLeaveRequest`, `getAdminDirectory`, `saveEmployeeProfile`, `setEmployeeActive`, `saveDepartment`, `deleteDepartment`, `saveCompanyHoliday`, `deleteCompanyHoliday`. Działają w regionie `europe-west1`. Kierownik rozpatruje wyłącznie wnioski podległych osób. Administrator może konfigurować profile pracowników i kierowników oraz ich limity. Konto Firebase Authentication musi już istnieć i mieć potwierdzony e-mail; aplikacja nie tworzy automatycznie kont ani administratorów.
+Funkcje callable: `submitLeaveRequest`, `getMyLeaveData`, `getPendingLeaveRequests`, `approveLeaveRequest`, `rejectLeaveRequest`, `getAdminDirectory`, `saveEmployeeProfile`, `setEmployeeActive`, `saveDepartment`, `deleteDepartment`, `saveCompanyHoliday`, `deleteCompanyHoliday`, `registerFcmToken`, `unregisterFcmToken`. Działają w regionie `europe-west1`. Kierownik rozpatruje wyłącznie wnioski podległych osób. Administrator może konfigurować profile pracowników i kierowników oraz ich limity. Konto Firebase Authentication musi już istnieć i mieć potwierdzony e-mail; aplikacja nie tworzy automatycznie kont ani administratorów.
 
 ## Testowe konta lokalne (Firebase Emulator Suite)
 
