@@ -246,6 +246,24 @@ test("Firebase emulator end-to-end employee, manager and admin workflow", async 
     item.id === submitted.requestId && item.status === "approved"
   ));
 
+  // Employee history is paginated and cursors are bound to the authenticated employee.
+  const employeePageOne = resultOf(await callFunction("getMyLeaveData", employeeToken, { limit: 1 }));
+  assert.equal(employeePageOne.requests.length, 1);
+  assert.ok(employeePageOne.nextCursor, "Employee history should expose a cursor when more records exist");
+  const employeePageTwo = resultOf(await callFunction("getMyLeaveData", employeeToken, {
+    limit: 1, cursor: employeePageOne.nextCursor
+  }));
+  assert.equal(employeePageTwo.requests.length, 1);
+  assert.notEqual(employeePageTwo.requests[0].id, employeePageOne.requests[0].id);
+  const employeeCrossUserCursor = await callFunction("getMyLeaveData", outsiderToken, {
+    cursor: employeePageOne.nextCursor
+  });
+  assert.equal(employeeCrossUserCursor.status, 400);
+  assert.equal(employeeCrossUserCursor.body.error?.status, "INVALID_ARGUMENT");
+  const invalidEmployeePageSize = await callFunction("getMyLeaveData", employeeToken, { limit: 101 });
+  assert.equal(invalidEmployeePageSize.status, 400);
+  assert.equal(invalidEmployeePageSize.body.error?.status, "INVALID_ARGUMENT");
+
   const adminDirectory = resultOf(await callFunction("getAdminDirectory", adminToken));
   assert.ok(adminDirectory.employees.some((item) =>
     item.displayName === "Anna Testowa" &&
