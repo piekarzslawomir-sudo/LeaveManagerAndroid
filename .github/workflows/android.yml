@@ -39,8 +39,8 @@ jobs:
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.9'
-      - name: Run debug unit tests and build debug APK
-        run: gradle testDebugUnitTest assembleDebug
+      - name: Run Android lint, debug unit tests and build debug APK
+        run: gradle lintDebug testDebugUnitTest assembleDebug
       - name: Verify production release build
         run: gradle assembleRelease
       - name: Upload debug APK
