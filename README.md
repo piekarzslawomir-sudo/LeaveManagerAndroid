@@ -13,8 +13,8 @@ Aplikacja Android do zarządzania urlopami pracowników jednej firmy (docelowo o
 ## Aktualny stan
 - Logowanie, rejestracja, reset hasła i wymagana weryfikacja adresu e-mail przez Firebase Authentication (e-mail/hasło).
 - Pracownik: pobieranie profilu, salda i historii wniosków z Cloud Functions; składanie wniosku przez backend.
-- Kierownik: lista oczekujących wniosków oraz zatwierdzanie/odrzucanie wniosków podległych pracowników.
-- Administrator: katalog do 300 pracowników, edycja profili, przypisywanie działu i kierownika, role pracownik/kierownik, limity urlopu, aktywacja/dezaktywacja kont, zarządzanie działami i świętami firmowymi oraz podgląd audytu.
+- Kierownik: historia wniosków z wyszukiwaniem i filtrami statusu, miesięczny kalendarz nieobecności zespołu oraz zatwierdzanie/odrzucanie oczekujących wniosków podległych pracowników.
+- Administrator: katalog do 300 pracowników z wyszukiwaniem i filtrami działu/roli/statusu konta, edycja profili, przypisywanie działu i kierownika, role pracownik/kierownik, limity urlopu, aktywacja/dezaktywacja kont, zarządzanie działami i świętami firmowymi oraz podgląd audytu.
 - Role są odczytywane ze zweryfikowanych Firebase custom claims. Panel administratora nie pozwala nadawać kolejnej roli administratora.
 - Salda i wnioski są zmieniane wyłącznie przez zaufane Cloud Functions.
 - Demonstracyjny pulpit nadal działa lokalnie i nie zapisuje danych w Firestore.
@@ -59,7 +59,19 @@ Kolekcje Firestore:
 9. Dla powiadomień push włącz Firebase Cloud Messaging API w projekcie Google Cloud i upewnij się, że konto serwisowe używane przez Cloud Functions ma uprawnienia do wysyłania wiadomości FCM.
 10. Administrator projektu może ustawić custom claims konta poleceniem `node functions/scripts/set-user-claims.js <uid> <companyId> <employee|manager|admin>`. W PowerShell przed uruchomieniem ustaw `$env:GCLOUD_PROJECT="leavemanager-a31a2"` oraz `$env:GOOGLE_APPLICATION_CREDENTIALS="C:\sciezka\do\klucza-serwisowego.json"` (w Bash odpowiednio `export GCLOUD_PROJECT=leavemanager-a31a2` i `export GOOGLE_APPLICATION_CREDENTIALS=/sciezka/do/klucza-serwisowego.json`). Konto musi istnieć, być aktywne i mieć potwierdzony e-mail. Skrypt odmawia pracy dla innego projektu i przy ustawionych emulatorach. Klucza nie wolno dodawać do repozytorium. Po zmianie ról użytkownik musi odświeżyć token logowania.
 
-Funkcje callable: `submitLeaveRequest`, `getMyLeaveData`, `getPendingLeaveRequests`, `approveLeaveRequest`, `rejectLeaveRequest`, `getAdminDirectory`, `saveEmployeeProfile`, `setEmployeeActive`, `saveDepartment`, `deleteDepartment`, `saveCompanyHoliday`, `deleteCompanyHoliday`, `registerFcmToken`, `unregisterFcmToken`. Działają w regionie `europe-west1`. Kierownik rozpatruje wyłącznie wnioski podległych osób. Administrator może konfigurować profile pracowników i kierowników oraz ich limity. Konto Firebase Authentication musi już istnieć i mieć potwierdzony e-mail; aplikacja nie tworzy automatycznie kont ani administratorów.
+Funkcje callable: `submitLeaveRequest`, `getMyLeaveData`, `getPendingLeaveRequests`, `getManagerLeaveRequests`, `getTeamLeaveCalendar`, `approveLeaveRequest`, `rejectLeaveRequest`, `getAdminDirectory`, `saveEmployeeProfile`, `setEmployeeActive`, `saveDepartment`, `deleteDepartment`, `saveCompanyHoliday`, `deleteCompanyHoliday`, `registerFcmToken`, `unregisterFcmToken`. Działają w regionie `europe-west1`. Kierownik rozpatruje wyłącznie wnioski podległych osób. Administrator może konfigurować profile pracowników i kierowników oraz ich limity. Konto Firebase Authentication musi już istnieć i mieć potwierdzony e-mail; aplikacja nie tworzy automatycznie kont ani administratorów.
+
+## Wdrożenie Firebase (produkcyjne)
+
+Wdrożenie backendu jest dostępne jako ręcznie uruchamiany workflow GitHub Actions: **Deploy Firebase (manual)**. Workflow wdraża Cloud Functions, reguły Firestore i indeksy do projektu `leavemanager-a31a2`; nie jest uruchamiany automatycznie przy zwykłym pushu.
+
+Przed pierwszym uruchomieniem:
+1. W ustawieniach repozytorium GitHub utwórz Environment o nazwie `production`.
+2. Dodaj do tego Environment sekret `FIREBASE_SERVICE_ACCOUNT_JSON` zawierający JSON dedykowanego konta serwisowego z uprawnieniami do wdrażania Cloud Functions, reguł i indeksów Firestore.
+3. Zalecane jest skonfigurowanie wymaganych reviewerów dla Environment `production`, aby wdrożenie wymagało zatwierdzenia.
+4. W Actions wybierz workflow **Deploy Firebase (manual)**, uruchom go dla gałęzi `main` i wpisz potwierdzenie `DEPLOY`. Pozostawienie wartości `no` nie uruchomi wdrożenia.
+
+Sekret jest przekazywany wyłącznie do procesu GitHub Actions i zapisywany tymczasowo na runnerze; nie należy commitować klucza JSON do repozytorium. Samo dodanie workflow nie wdraża żadnych zmian produkcyjnych.
 
 ## Testowe konta lokalne (Firebase Emulator Suite)
 
