@@ -31,7 +31,8 @@ private data class EmployeeLeaveData(
     val department: String,
     val availableDays: Double,
     val usedDays: Double,
-    val requests: List<RemoteLeaveRequest>
+    val requests: List<RemoteLeaveRequest>,
+    val nextCursor: String?
 )
 
 @Composable
@@ -39,6 +40,7 @@ fun EmployeeHomeScreen(email: String, onLogout: () -> Unit) {
     val functions = remember { FirebaseFunctions.getInstance("europe-west1") }
     var data by remember { mutableStateOf<EmployeeLeaveData?>(null) }
     var loading by remember { mutableStateOf(true) }
+    var loadingMore by remember { mutableStateOf(false) }
     var submitting by remember { mutableStateOf(false) }
     var message by remember { mutableStateOf("") }
     var messageIsError by remember { mutableStateOf(false) }
@@ -49,9 +51,11 @@ fun EmployeeHomeScreen(email: String, onLogout: () -> Unit) {
     var endDate by remember { mutableStateOf(LocalDate.now().plusDays(11).toString()) }
     var note by remember { mutableStateOf("") }
 
-    fun loadData() {
-        loading = true
-        functions.getHttpsCallable("getMyLeaveData").call()
+    fun loadData(cursor: String? = null) {
+        if (cursor == null) loading = true else loadingMore = true
+        val payload = mutableMapOf<String, Any>("limit" to 50)
+        if (cursor != null) payload["cursor"] = cursor
+        functions.getHttpsCallable("getMyLeaveData").call(payload)
             .addOnSuccessListener { result ->
                 @Suppress("UNCHECKED_CAST")
                 val root = result.getData() as? Map<String, Any?>
@@ -73,20 +77,33 @@ fun EmployeeHomeScreen(email: String, onLogout: () -> Unit) {
                             status = item["status"] as? String ?: "unknown"
                         )
                     }.sortedByDescending { it.startDate }
-                    data = EmployeeLeaveData(
-                        displayName = employee["displayName"] as? String ?: "",
-                        department = employee["department"] as? String ?: "",
-                        availableDays = (balance["availableDays"] as? Number)?.toDouble() ?: 0.0,
-                        usedDays = (balance["usedDays"] as? Number)?.toDouble() ?: 0.0,
-                        requests = requests
-                    )
+                    val nextCursor = root?.get("nextCursor") as? String
+                    val current = data
+                    data = if (cursor == null || current == null) {
+                        EmployeeLeaveData(
+                            displayName = employee["displayName"] as? String ?: "",
+                            department = employee["department"] as? String ?: "",
+                            availableDays = (balance["availableDays"] as? Number)?.toDouble() ?: 0.0,
+                            usedDays = (balance["usedDays"] as? Number)?.toDouble() ?: 0.0,
+                            requests = requests,
+                            nextCursor = nextCursor
+                        )
+                    } else {
+                        current.copy(
+                            requests = (current.requests + requests).distinctBy { it.id }
+                                .sortedByDescending { it.startDate },
+                            nextCursor = nextCursor
+                        )
+                    }
                     message = ""
                 }
                 loading = false
+                loadingMore = false
             }
             .addOnFailureListener { error ->
-                data = null
+                if (cursor == null) data = null
                 loading = false
+                loadingMore = false
                 message = error.localizedMessage ?: "Nie udało się pobrać danych pracownika."
                 messageIsError = true
             }
@@ -260,7 +277,7 @@ fun EmployeeHomeScreen(email: String, onLogout: () -> Unit) {
             Spacer(Modifier.height(16.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text("Historia wniosków", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
-                TextButton(onClick = { loadData() }) { Text("Odśwież") }
+                TextButton(enabled = !loading && !loadingMore, onClick = { loadData() }) { Text("Odśwież") }
             }
             if (employeeData.requests.isEmpty()) {
                 Text("Brak złożonych wniosków.", color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -285,6 +302,18 @@ fun EmployeeHomeScreen(email: String, onLogout: () -> Unit) {
                                     color = MaterialTheme.colorScheme.primary,
                                     style = MaterialTheme.typography.labelLarge
                                 )
+                            }
+                        }
+                    }
+                    if (employeeData.nextCursor != null) {
+                        item {
+                            OutlinedButton(
+                                onClick = { loadData(employeeData.nextCursor) },
+                                enabled = !loadingMore,
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                if (loadingMore) CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
+                                else Text("Załaduj kolejne wnioski")
                             }
                         }
                     }
