@@ -55,12 +55,13 @@ function resultOf(response) {
 }
 
 test("Firebase emulator end-to-end employee, manager and admin workflow", async () => {
-  const [employee, employee2, manager, admin, outsider] = await Promise.all([
+  const [employee, employee2, manager, admin, outsider, unverified] = await Promise.all([
     signIn("pracownik1@leavemanager.test"),
     signIn("pracownik2@leavemanager.test"),
     signIn("manager@leavemanager.test"),
     signIn("admin@leavemanager.test"),
-    signIn("pracownik-inna-firma@leavemanager.test")
+    signIn("pracownik-inna-firma@leavemanager.test"),
+    signIn("niezweryfikowany@leavemanager.test")
   ]);
   const employeeToken = employee.idToken;
   const managerToken = manager.idToken;
@@ -82,6 +83,16 @@ test("Firebase emulator end-to-end employee, manager and admin workflow", async 
   assert.equal((await firestoreRequest("GET", `employees/${outsider.uid}`, outsider.idToken)).status, 200);
   assert.equal((await firestoreRequest("GET", `leaveBalances/${employee.uid}`, outsider.idToken)).status, 403);
   assert.equal((await firestoreRequest("GET", `companies/demo-company`, outsider.idToken)).status, 403);
+  // Even a user with a valid company role and an existing profile cannot read data before email verification.
+  assert.equal((await firestoreRequest("GET", `employees/${unverified.uid}`, unverified.idToken)).status, 403);
+  const unverifiedData = await callFunction("getMyLeaveData", unverified.idToken);
+  assert.equal(unverifiedData.status, 400);
+  assert.equal(unverifiedData.body.error?.status, "FAILED_PRECONDITION");
+  const unverifiedSubmission = await callFunction("submitLeaveRequest", unverified.idToken, {
+    startDate: "2027-01-25", endDate: "2027-01-26", note: "Konto bez weryfikacji"
+  });
+  assert.equal(unverifiedSubmission.status, 400);
+  assert.equal(unverifiedSubmission.body.error?.status, "FAILED_PRECONDITION");
   assert.equal((await firestoreRequest("PATCH", `leaveBalances/${employee.uid}?updateMask.fieldPaths=availableDays`, employeeToken, {
     fields: { availableDays: { integerValue: "999" } }
   })).status, 403);
