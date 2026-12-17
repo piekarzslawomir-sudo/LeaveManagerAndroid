@@ -76,10 +76,13 @@ fun LeaveManagerApp() {
     var messageIsError by remember { mutableStateOf(false) }
 
     fun performLogout() {
-        val tokenTask = FirebaseMessaging.getInstance().token
-        tokenTask.addOnCompleteListener { tokenResult ->
-            val token = if (tokenResult.isSuccessful) tokenResult.result else null
-            val finishLogout = {
+        // Logout must never depend indefinitely on FCM/network availability.
+        val handler = android.os.Handler(android.os.Looper.getMainLooper())
+        val finished = java.util.concurrent.atomic.AtomicBoolean(false)
+        lateinit var timeout: Runnable
+        val finishLogout = {
+            if (finished.compareAndSet(false, true)) {
+                handler.removeCallbacks(timeout)
                 auth.signOut()
                 signedInEmail = null
                 signedInRole = null
@@ -87,15 +90,22 @@ fun LeaveManagerApp() {
                 password = ""
                 message = ""
             }
-            if (token.isNullOrBlank() || auth.currentUser == null) {
-                finishLogout()
-            } else {
-                FirebaseFunctions.getInstance("europe-west1")
-                    .getHttpsCallable("unregisterFcmToken")
-                    .call(mapOf("token" to token))
-                    .addOnCompleteListener { finishLogout() }
-            }
         }
+        timeout = Runnable { finishLogout() }
+        handler.postDelayed(timeout, 8_000L)
+
+        FirebaseMessaging.getInstance().token
+            .addOnSuccessListener { token ->
+                if (token.isBlank() || auth.currentUser == null) {
+                    finishLogout()
+                } else {
+                    FirebaseFunctions.getInstance("europe-west1")
+                        .getHttpsCallable("unregisterFcmToken")
+                        .call(mapOf("token" to token))
+                        .addOnCompleteListener { finishLogout() }
+                }
+            }
+            .addOnFailureListener { finishLogout() }
     }
 
     val context = LocalContext.current
