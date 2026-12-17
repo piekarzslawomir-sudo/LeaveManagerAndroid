@@ -3,7 +3,7 @@ import { initializeApp } from "firebase-admin/app";
 import { getAuth } from "firebase-admin/auth";
 import { getMessaging } from "firebase-admin/messaging";
 import { createHash } from "node:crypto";
-import { FieldValue, getFirestore } from "firebase-admin/firestore";
+import { FieldPath, FieldValue, getFirestore } from "firebase-admin/firestore";
 import { setGlobalOptions } from "firebase-functions/v2";
 import { CallableRequest, HttpsError, onCall } from "firebase-functions/v2/https";
 
@@ -362,16 +362,44 @@ export const getManagerLeaveRequests = onCall(async (request) => {
   if (user.role !== "manager" && user.role !== "admin") {
     throw new HttpsError("permission-denied", "Lista wniosków jest dostępna dla kierownika lub administratora.");
   }
-  const requestedStatus = (request.data as Record<string, unknown> | undefined)?.status ?? "all";
+  const data = (request.data ?? {}) as Record<string, unknown>;
+  const requestedStatus = data.status ?? "all";
   const allowedStatuses = ["all", "pending", "approved", "rejected"];
   if (typeof requestedStatus !== "string" || !allowedStatuses.includes(requestedStatus)) {
     throw new HttpsError("invalid-argument", "Nieprawidłowy filtr statusu.");
   }
+  const pageSize = data.limit === undefined ? 50 : Number(data.limit);
+  if (!Number.isInteger(pageSize) || pageSize < 1 || pageSize > 100) {
+    throw new HttpsError("invalid-argument", "Limit strony musi być liczbą całkowitą od 1 do 100.");
+  }
+
   let query = db.collection("leaveRequests").where("companyId", "==", user.companyId);
   if (user.role === "manager") query = query.where("managerUid", "==", user.uid);
   if (requestedStatus !== "all") query = query.where("status", "==", requestedStatus);
-  const snapshot = await query.limit(300).get();
-  const employeeUids = [...new Set(snapshot.docs
+
+  const cursorId = data.cursor;
+  if (cursorId !== undefined && cursorId !== null) {
+    if (typeof cursorId !== "string" || !cursorId || cursorId.length > 1500) {
+      throw new HttpsError("invalid-argument", "Nieprawidłowy kursor stronicowania.");
+    }
+    const cursorSnapshot = await db.collection("leaveRequests").doc(cursorId).get();
+    const cursorData = cursorSnapshot.data();
+    if (!cursorSnapshot.exists || cursorData?.companyId !== user.companyId ||
+        (user.role === "manager" && cursorData?.managerUid !== user.uid) ||
+        (requestedStatus !== "all" && cursorData?.status !== requestedStatus)) {
+      throw new HttpsError("invalid-argument", "Kursor nie należy do wybranego zakresu wniosków.");
+    }
+    query = query.startAfter(cursorSnapshot);
+  }
+
+  const snapshot = await query
+    .orderBy("createdAt", "desc")
+    .orderBy(FieldPath.documentId(), "desc")
+    .limit(pageSize + 1)
+    .get();
+  const hasMore = snapshot.docs.length > pageSize;
+  const pageDocs = snapshot.docs.slice(0, pageSize);
+  const employeeUids = [...new Set(pageDocs
     .map((doc) => String(doc.data().employeeUid ?? ""))
     .filter((uid) => uid.length > 0))];
   const employeeRefs = employeeUids.map((uid) => db.collection("employees").doc(uid));
@@ -382,7 +410,7 @@ export const getManagerLeaveRequests = onCall(async (request) => {
       ? employeeSnap.data()
       : undefined
   ]));
-  const visibleRequests = snapshot.docs.flatMap((doc) => {
+  const requests = pageDocs.flatMap((doc) => {
     const item = doc.data();
     const employeeUid = String(item.employeeUid ?? "");
     const employee = employeeByUid.get(employeeUid);
@@ -400,9 +428,11 @@ export const getManagerLeaveRequests = onCall(async (request) => {
       createdAt: item.createdAt && typeof item.createdAt.toMillis === "function" ? item.createdAt.toMillis() : null
     }];
   });
-  visibleRequests.sort((a, b) => String(b.createdAt ?? 0).localeCompare(String(a.createdAt ?? 0)) ||
-    String(a.startDate).localeCompare(String(b.startDate)));
-  return { requests: visibleRequests };
+  return {
+    requests,
+    nextCursor: hasMore ? pageDocs[pageDocs.length - 1].id : null,
+    hasMore
+  };
 });
 
 export const getTeamLeaveCalendar = onCall(async (request) => {
