@@ -1,6 +1,9 @@
 package pl.leavemanager.android
 
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.*
@@ -9,6 +12,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.text.style.TextAlign
+import java.time.LocalDate
+import java.time.YearMonth
+import java.time.format.TextStyle
+import java.util.Locale
 import com.google.firebase.functions.FirebaseFunctions
 
 private data class ManagerLeaveRequest(
@@ -21,6 +29,11 @@ private data class ManagerLeaveRequest(
     val note: String
 )
 
+private data class TeamAbsence(
+    val id: String, val employeeName: String, val department: String,
+    val startDate: LocalDate, val endDate: LocalDate, val workingDays: Int, val status: String
+)
+
 @Composable
 fun ManagerHomeScreen(email: String, isAdmin: Boolean = false, onLogout: () -> Unit) {
     val functions = remember { FirebaseFunctions.getInstance("europe-west1") }
@@ -29,6 +42,10 @@ fun ManagerHomeScreen(email: String, isAdmin: Boolean = false, onLogout: () -> U
     var actionInProgress by remember { mutableStateOf<String?>(null) }
     var message by remember { mutableStateOf("") }
     var messageIsError by remember { mutableStateOf(false) }
+    var calendarMonth by remember { mutableStateOf(YearMonth.now()) }
+    var calendarAbsences by remember { mutableStateOf<List<TeamAbsence>>(emptyList()) }
+    var calendarLoading by remember { mutableStateOf(true) }
+    var selectedCalendarDay by remember { mutableStateOf<LocalDate?>(null) }
 
     fun loadRequests() {
         loading = true
@@ -60,6 +77,31 @@ fun ManagerHomeScreen(email: String, isAdmin: Boolean = false, onLogout: () -> U
             }
     }
 
+    fun loadCalendar(month: YearMonth = calendarMonth) {
+        calendarLoading = true
+        functions.getHttpsCallable("getTeamLeaveCalendar").call(mapOf("month" to month.toString()))
+            .addOnSuccessListener { result ->
+                @Suppress("UNCHECKED_CAST")
+                val root = result.getData() as? Map<String, Any?>
+                val raw = root?.get("absences") as? List<Map<String, Any?>>
+                calendarAbsences = raw.orEmpty().mapNotNull { item ->
+                    val id = item["id"] as? String ?: return@mapNotNull null
+                    val start = runCatching { LocalDate.parse(item["startDate"] as? String ?: "") }.getOrNull() ?: return@mapNotNull null
+                    val end = runCatching { LocalDate.parse(item["endDate"] as? String ?: "") }.getOrNull() ?: return@mapNotNull null
+                    TeamAbsence(id, item["employeeName"] as? String ?: "Pracownik",
+                        item["department"] as? String ?: "", start, end,
+                        (item["workingDays"] as? Number)?.toInt() ?: 0,
+                        item["status"] as? String ?: "pending")
+                }
+                calendarLoading = false
+            }
+            .addOnFailureListener { error ->
+                calendarLoading = false
+                message = error.localizedMessage ?: "Nie udało się pobrać kalendarza nieobecności."
+                messageIsError = true
+            }
+    }
+
     fun decide(requestId: String, approve: Boolean) {
         actionInProgress = requestId
         message = ""
@@ -78,7 +120,7 @@ fun ManagerHomeScreen(email: String, isAdmin: Boolean = false, onLogout: () -> U
             }
     }
 
-    LaunchedEffect(Unit) { loadRequests() }
+    LaunchedEffect(Unit) { loadRequests(); loadCalendar() }
 
     Column(Modifier.fillMaxSize().padding(20.dp)) {
         Row(
@@ -96,6 +138,66 @@ fun ManagerHomeScreen(email: String, isAdmin: Boolean = false, onLogout: () -> U
             Text("Wnioski do rozpatrzenia", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
             TextButton(enabled = !loading, onClick = { loadRequests() }) { Text("Odśwież") }
         }
+        Spacer(Modifier.height(18.dp))
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("Kalendarz zespołu", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+            TextButton(onClick = { calendarMonth = calendarMonth.minusMonths(1); selectedCalendarDay = null; loadCalendar(calendarMonth) }) { Text("‹") }
+            Text(calendarMonth.month.getDisplayName(TextStyle.FULL, Locale("pl")).replaceFirstChar { it.uppercase(Locale("pl")) } + " " + calendarMonth.year)
+            TextButton(onClick = { calendarMonth = calendarMonth.plusMonths(1); selectedCalendarDay = null; loadCalendar(calendarMonth) }) { Text("›") }
+            TextButton(enabled = !calendarLoading, onClick = { loadCalendar() }) { Text("Odśwież") }
+        }
+        if (calendarLoading) LinearProgressIndicator(Modifier.fillMaxWidth()) else {
+            val firstOffset = calendarMonth.atDay(1).dayOfWeek.value - 1
+            val cells: List<LocalDate?> = List(firstOffset) { null } + (1..calendarMonth.lengthOfMonth()).map { calendarMonth.atDay(it) }
+            Row(Modifier.fillMaxWidth()) {
+                listOf("Pn", "Wt", "Śr", "Cz", "Pt", "So", "Nd").forEach {
+                    Text(it, modifier = Modifier.weight(1f), textAlign = TextAlign.Center, style = MaterialTheme.typography.labelSmall)
+                }
+            }
+            LazyVerticalGrid(columns = GridCells.Fixed(7), modifier = Modifier.fillMaxWidth().height(220.dp), userScrollEnabled = false) {
+                items(cells.size) { index ->
+                    val day = cells[index]
+                    val count = if (day == null) 0 else calendarAbsences.count { !it.startDate.isAfter(day) && !it.endDate.isBefore(day) }
+                    Surface(
+                        modifier = Modifier.padding(2.dp).height(42.dp),
+                        shape = MaterialTheme.shapes.small,
+                        color = if (day != null && selectedCalendarDay == day) MaterialTheme.colorScheme.primaryContainer
+                            else if (count > 0) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceVariant,
+                        onClick = { if (day != null) selectedCalendarDay = if (selectedCalendarDay == day) null else day }
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            if (day != null) Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                Text(day.dayOfMonth.toString(), style = MaterialTheme.typography.bodySmall)
+                                if (count > 0) Text(count.toString(), style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
+                            }
+                        }
+                    }
+                }
+            }
+            val visibleAbsences = calendarAbsences.filter { absence ->
+                selectedCalendarDay?.let { !absence.startDate.isAfter(it) && !absence.endDate.isBefore(it) } ?: true
+            }
+            Text(if (selectedCalendarDay != null) "Nieobecności: $selectedCalendarDay" else "Wnioski i zatwierdzone urlopy w tym miesiącu",
+                style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+            if (visibleAbsences.isEmpty()) {
+                Text("Brak nieobecności w wybranym zakresie.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            } else {
+                Column(Modifier.heightIn(max = 150.dp).verticalScroll(androidx.compose.foundation.rememberScrollState())) {
+                    visibleAbsences.forEach { absence ->
+                        Row(Modifier.fillMaxWidth().padding(vertical = 3.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Column(Modifier.weight(1f)) {
+                                Text(absence.employeeName, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
+                                Text("${absence.startDate} – ${absence.endDate} · ${absence.workingDays} dni", style = MaterialTheme.typography.bodySmall)
+                            }
+                            Text(if (absence.status == "approved") "Zatwierdzony" else "Oczekuje",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = if (absence.status == "approved") MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.tertiary)
+                        }
+                    }
+                }
+            }
+        }
+        Spacer(Modifier.height(16.dp))
         if (message.isNotBlank()) {
             Spacer(Modifier.height(8.dp))
             Text(message, color = if (messageIsError) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary)
