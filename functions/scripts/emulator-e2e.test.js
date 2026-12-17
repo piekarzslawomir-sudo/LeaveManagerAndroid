@@ -1,0 +1,96 @@
+const assert = require("node:assert/strict");
+const test = require("node:test");
+
+const projectId = "leavemanager-a31a2";
+const authBase = "http://127.0.0.1:9099";
+const functionsBase = `http://127.0.0.1:5001/${projectId}/europe-west1`;
+const apiKey = "fake-api-key";
+const password = "TestOnly-2026!";
+
+async function signIn(email) {
+  const response = await fetch(
+    `${authBase}/identitytoolkit.googleapis.com/v1/accounts:signInWithPassword?key=${apiKey}`,
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ email, password, returnSecureToken: true })
+    }
+  );
+  const body = await response.json();
+  assert.equal(response.ok, true, `Auth emulator login failed: ${JSON.stringify(body)}`);
+  assert.ok(body.idToken, "Auth emulator did not return an ID token");
+  return body.idToken;
+}
+
+async function callFunction(name, token, data = {}) {
+  const response = await fetch(`${functionsBase}/${name}`, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${token}`
+    },
+    body: JSON.stringify({ data })
+  });
+  const body = await response.json();
+  return { status: response.status, body };
+}
+
+function resultOf(response) {
+  assert.equal(response.status, 200, JSON.stringify(response.body));
+  assert.ok(response.body.result, JSON.stringify(response.body));
+  return response.body.result;
+}
+
+test("Firebase emulator end-to-end employee, manager and admin workflow", async () => {
+  const [employeeToken, managerToken, adminToken] = await Promise.all([
+    signIn("pracownik1@leavemanager.test"),
+    signIn("manager@leavemanager.test"),
+    signIn("admin@leavemanager.test")
+  ]);
+
+  const employeeData = resultOf(await callFunction("getMyLeaveData", employeeToken));
+  assert.equal(employeeData.role, "employee");
+  assert.equal(employeeData.balance.availableDays, 26);
+  assert.equal(employeeData.employee.displayName, "Anna Testowa");
+
+  const managerQueueBefore = resultOf(await callFunction("getPendingLeaveRequests", managerToken));
+  assert.ok(managerQueueBefore.requests.some((item) => item.id === "demo-pending-request"));
+
+  const forbiddenQueue = await callFunction("getPendingLeaveRequests", employeeToken);
+  assert.equal(forbiddenQueue.status, 403);
+  assert.equal(forbiddenQueue.body.error?.status, "PERMISSION_DENIED");
+
+  const submitted = resultOf(await callFunction("submitLeaveRequest", employeeToken, {
+    startDate: "2027-01-18",
+    endDate: "2027-01-19",
+    note: "Test integracyjny emulatora"
+  }));
+  assert.equal(submitted.status, "pending");
+  assert.equal(submitted.workingDays, 2);
+  assert.ok(submitted.requestId);
+
+  const managerQueueAfter = resultOf(await callFunction("getPendingLeaveRequests", managerToken));
+  assert.ok(managerQueueAfter.requests.some((item) => item.id === submitted.requestId));
+
+  const approved = resultOf(await callFunction("approveLeaveRequest", managerToken, {
+    requestId: submitted.requestId
+  }));
+  assert.equal(approved.status, "approved");
+
+  const doubleApproval = await callFunction("approveLeaveRequest", managerToken, {
+    requestId: submitted.requestId
+  });
+  assert.equal(doubleApproval.status, 400);
+  assert.equal(doubleApproval.body.error?.status, "FAILED_PRECONDITION");
+
+  const employeeAfter = resultOf(await callFunction("getMyLeaveData", employeeToken));
+  assert.equal(employeeAfter.balance.availableDays, 24);
+  assert.equal(employeeAfter.balance.usedDays, 2);
+  assert.ok(employeeAfter.requests.some((item) =>
+    item.id === submitted.requestId && item.status === "approved"
+  ));
+
+  const adminDirectory = resultOf(await callFunction("getAdminDirectory", adminToken));
+  assert.ok(adminDirectory.employees.some((item) => item.displayName === "Anna Testowa"));
+  assert.ok(adminDirectory.auditLogs.some((item) => item.targetId === submitted.requestId));
+});
