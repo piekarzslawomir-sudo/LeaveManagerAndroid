@@ -182,6 +182,12 @@ test("Firebase emulator end-to-end employee, manager and admin workflow", async 
   assert.equal(concurrentSubmissions.filter((item) =>
     item.status === 409 && item.body.error?.status === "ALREADY_EXISTS"
   ).length, 1);
+  const concurrentWinner = concurrentSubmissions.find((item) => item.status === 200);
+  assert.ok(concurrentWinner?.body.result?.requestId, "The winning concurrent submission should expose its request ID");
+  const concurrentRequestRejected = resultOf(await callFunction("rejectLeaveRequest", managerToken, {
+    requestId: concurrentWinner.body.result.requestId
+  }));
+  assert.equal(concurrentRequestRejected.status, "rejected");
 
   const employeeCalendarDenied = await callFunction("getTeamLeaveCalendar", employeeToken, { month: "2027-01" });
   assert.equal(employeeCalendarDenied.status, 403);
