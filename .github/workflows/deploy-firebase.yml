@@ -1,0 +1,67 @@
+name: Deploy Firebase (manual)
+
+on:
+  workflow_dispatch:
+    inputs:
+      confirm:
+        description: "Wpisz DEPLOY, aby wdrożyć backend do produkcyjnego Firebase"
+        required: true
+        type: choice
+        options:
+          - "no"
+          - "DEPLOY"
+        default: "no"
+
+concurrency:
+  group: firebase-production-deploy
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    if: ${{ inputs.confirm == 'DEPLOY' }}
+    runs-on: ubuntu-latest
+    environment: production
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Install Cloud Functions dependencies
+        run: npm install --prefix functions
+
+      - name: Build Cloud Functions
+        run: npm run build --prefix functions
+
+      - name: Install Firebase CLI
+        run: npm install --global firebase-tools
+
+      - name: Prepare temporary service account credentials
+        env:
+          FIREBASE_SERVICE_ACCOUNT_JSON: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_JSON }}
+        run: |
+          test -n "$FIREBASE_SERVICE_ACCOUNT_JSON" || {
+            echo "Missing production Environment secret: FIREBASE_SERVICE_ACCOUNT_JSON"
+            exit 1
+          }
+          printf '%s' "$FIREBASE_SERVICE_ACCOUNT_JSON" > "$RUNNER_TEMP/firebase-service-account.json"
+          chmod 600 "$RUNNER_TEMP/firebase-service-account.json"
+
+      - name: Deploy Cloud Functions, Firestore rules and indexes
+        env:
+          GOOGLE_APPLICATION_CREDENTIALS: ${{ runner.temp }}/firebase-service-account.json
+          GCLOUD_PROJECT: leavemanager-a31a2
+        run: |
+          firebase deploy \
+            --project leavemanager-a31a2 \
+            --only functions,firestore:rules,firestore:indexes \
+            --non-interactive
+
+      - name: Remove temporary credentials
+        if: always()
+        run: rm -f "$RUNNER_TEMP/firebase-service-account.json"
