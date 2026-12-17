@@ -83,7 +83,7 @@ Repozytorium zawiera seed danych demonstracyjnych. Konta testowe są tworzone wy
    FIREBASE_AUTH_EMULATOR_HOST=127.0.0.1:9099 FIRESTORE_EMULATOR_HOST=127.0.0.1:8080 GCLOUD_PROJECT=leavemanager-a31a2 npm --prefix functions run seed:emulator
    ```
 4. Zbuduj i uruchom debug APK na emulatorze Android. Debug APK łączy się z usługami Firebase Emulator Suite przez `10.0.2.2`; release APK nadal korzysta z produkcyjnego Firebase. Dla fizycznego telefonu ustaw adres IP komputera w sieci lokalnej: `gradlew assembleDebug -PfirebaseEmulatorHost=ADRES_IP_KOMPUTERA`.
-5. W emulatorze zostaną utworzone konta administratora, kierownika i dwóch pracowników, profile, salda oraz przykładowy oczekujący wniosek. Dane logowania testowego (hasło wspólne): `TestOnly-2026!`.
+5. W emulatorze zostaną utworzone konta administratora, kierownika, pracowników oraz dodatkowe konto bez potwierdzonego adresu e-mail do testów bezpieczeństwa, profile, salda i przykładowy oczekujący wniosek. Dane logowania testowego (hasło wspólne): `TestOnly-2026!`.
 
 | Rola | E-mail |
 |---|---|
@@ -92,8 +92,9 @@ Repozytorium zawiera seed danych demonstracyjnych. Konta testowe są tworzone wy
 | Pracownik 1 | `pracownik1@leavemanager.test` |
 | Pracownik 2 | `pracownik2@leavemanager.test` |
 | Pracownik innej firmy | `pracownik-inna-firma@leavemanager.test` |
+| Konto bez weryfikacji e-mail (test bezpieczeństwa) | `niezweryfikowany@leavemanager.test` |
 
-Dodatkowe konto `pracownik-inna-firma@leavemanager.test` należy do odrębnej firmy testowej i służy do sprawdzania izolacji danych między firmami. Tożsamości i dane są zapisywane wyłącznie w lokalnych emulatorach lub tymczasowym środowisku CI — mimo użycia tego samego identyfikatora projektu nie są wysyłane do produkcyjnego Firebase. Nie używaj tych haseł ani adresów w prawdziwej firmie.
+Dodatkowe konto `pracownik-inna-firma@leavemanager.test` należy do odrębnej firmy testowej i służy do sprawdzania izolacji danych między firmami. Konto `niezweryfikowany@leavemanager.test` ma celowo niepotwierdzony adres e-mail i służy do sprawdzania blokady odczytu Firestore oraz wywołań Cloud Functions. Tożsamości i dane są zapisywane wyłącznie w lokalnych emulatorach lub tymczasowym środowisku CI — mimo użycia tego samego identyfikatora projektu nie są wysyłane do produkcyjnego Firebase. Nie używaj tych haseł ani adresów w prawdziwej firmie.
 
 ## Obliczanie urlopu
 Kalkulator uwzględnia soboty, niedziele i ustawowe święta w Polsce, w tym ruchome święta wyznaczane od daty Wielkanocy. Dodatkowe dni wolne ustalane przez pracodawcę muszą być dodane do firmowego kalendarza; nie są automatycznie wyprowadzane z sobotnich świąt.
