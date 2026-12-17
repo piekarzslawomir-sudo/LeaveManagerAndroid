@@ -99,6 +99,10 @@ test("Firebase emulator end-to-end employee, manager and admin workflow", async 
   assert.equal((await firestoreRequest("PATCH", "leaveRequests/demo-pending-request?updateMask.fieldPaths=status", employeeToken, {
     fields: { status: { stringValue: "approved" } }
   })).status, 403);
+  assert.equal((await firestoreRequest("GET", `userDevices/${employee.uid}/tokens/test-token`, employeeToken)).status, 403);
+  assert.equal((await firestoreRequest("PATCH", `userDevices/${employee.uid}/tokens/test-token`, employeeToken, {
+    fields: { token: { stringValue: "forged-token-value-123456789" } }
+  })).status, 403);
 
   const employeeData = resultOf(await callFunction("getMyLeaveData", employeeToken));
   assert.equal(employeeData.role, "employee");
@@ -230,4 +234,17 @@ test("Firebase emulator end-to-end employee, manager and admin workflow", async 
   });
   assert.equal(adminPromotion.status, 400);
   assert.equal(adminPromotion.body.error?.status, "INVALID_ARGUMENT");
+
+  // Admin operations must not cross company boundaries, even when a valid Auth UID is supplied.
+  const crossCompanyProfileEdit = await callFunction("saveEmployeeProfile", adminToken, {
+    uid: outsider.uid, displayName: "Próba przejęcia", department: "Produkcja",
+    managerUid: manager.uid, role: "employee", annualLimit: 26
+  });
+  assert.equal(crossCompanyProfileEdit.status, 403);
+  assert.equal(crossCompanyProfileEdit.body.error?.status, "PERMISSION_DENIED");
+  const crossCompanyDeactivation = await callFunction("setEmployeeActive", adminToken, {
+    uid: outsider.uid, active: false
+  });
+  assert.equal(crossCompanyDeactivation.status, 403);
+  assert.equal(crossCompanyDeactivation.body.error?.status, "PERMISSION_DENIED");
 });
