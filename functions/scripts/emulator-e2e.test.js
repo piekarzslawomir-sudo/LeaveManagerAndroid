@@ -160,6 +160,17 @@ test("Firebase emulator end-to-end employee, manager and admin workflow", async 
   assert.equal(invalidManagerCursor.status, 400);
   assert.equal(invalidManagerCursor.body.error?.status, "INVALID_ARGUMENT");
 
+  // A cursor issued for one status filter must not be reusable with another filter.
+  const pendingCursorSource = resultOf(await callFunction("getManagerLeaveRequests", managerToken, {
+    status: "pending", limit: 1
+  }));
+  assert.ok(pendingCursorSource.nextCursor, "Pending requests should provide a cursor for this fixture");
+  const crossStatusCursor = await callFunction("getManagerLeaveRequests", managerToken, {
+    status: "approved", cursor: pendingCursorSource.nextCursor
+  });
+  assert.equal(crossStatusCursor.status, 400);
+  assert.equal(crossStatusCursor.body.error?.status, "INVALID_ARGUMENT");
+
   const employeeCalendarDenied = await callFunction("getTeamLeaveCalendar", employeeToken, { month: "2027-01" });
   assert.equal(employeeCalendarDenied.status, 403);
   assert.equal(employeeCalendarDenied.body.error?.status, "PERMISSION_DENIED");
