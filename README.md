@@ -53,7 +53,7 @@ Kolekcje Firestore:
 3. Konfiguracja `app/google-services.json` jest już dodana do repozytorium dla projektu `leavemanager-a31a2`. To konfiguracja klienta Android, nie klucz konta serwisowego. Nigdy nie dodawaj do repozytorium kluczy prywatnych kont serwisowych ani plików z sekretami.
 4. Włącz dostawcę Email/Password w Firebase Authentication. Rejestracja w aplikacji wysyła link weryfikacyjny; użytkownik musi potwierdzić adres przed zalogowaniem.
 5. Utwórz Cloud Firestore.
-6. Zainstaluj Firebase CLI i wykonaj `firebase deploy --only firestore:rules`.
+6. Zainstaluj Firebase CLI i utwórz Cloud Firestore.
 7. Skonfiguruj custom claims dla kont pracowników, kierowników i administratora przed dopuszczeniem ich do danych.
 8. W katalogu `functions/` wykonaj `npm install`, a następnie z katalogu głównego `firebase deploy --only functions,firestore:rules,firestore:indexes`.
 9. Dla powiadomień push włącz Firebase Cloud Messaging API w projekcie Google Cloud i upewnij się, że konto serwisowe używane przez Cloud Functions ma uprawnienia do wysyłania wiadomości FCM.
