@@ -50,13 +50,24 @@ fun EmployeeHomeScreen(email: String, onLogout: () -> Unit) {
     var startDate by remember { mutableStateOf(LocalDate.now().plusDays(7).toString()) }
     var endDate by remember { mutableStateOf(LocalDate.now().plusDays(11).toString()) }
     var note by remember { mutableStateOf("") }
+    var dataLoadGeneration by remember { mutableIntStateOf(0) }
 
     fun loadData(cursor: String? = null) {
-        if (cursor == null) loading = true else loadingMore = true
+        // Refresh invalidates any older page request so stale history cannot
+        // overwrite the refreshed balance or append records from an old page.
+        if (cursor == null) {
+            dataLoadGeneration++
+            loading = true
+            loadingMore = false
+        } else {
+            loadingMore = true
+        }
+        val requestGeneration = dataLoadGeneration
         val payload = mutableMapOf<String, Any>("limit" to 50)
         if (cursor != null) payload["cursor"] = cursor
         functions.getHttpsCallable("getMyLeaveData").call(payload)
             .addOnSuccessListener { result ->
+                if (requestGeneration != dataLoadGeneration) return@addOnSuccessListener
                 @Suppress("UNCHECKED_CAST")
                 val root = result.getData() as? Map<String, Any?>
                 val employee = root?.get("employee") as? Map<String, Any?>
@@ -101,6 +112,7 @@ fun EmployeeHomeScreen(email: String, onLogout: () -> Unit) {
                 loadingMore = false
             }
             .addOnFailureListener { error ->
+                if (requestGeneration != dataLoadGeneration) return@addOnFailureListener
                 if (cursor == null) data = null
                 loading = false
                 loadingMore = false
