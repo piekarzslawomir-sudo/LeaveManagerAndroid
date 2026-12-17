@@ -4,6 +4,7 @@ const test = require("node:test");
 const projectId = "leavemanager-a31a2";
 const authBase = "http://127.0.0.1:9099";
 const functionsBase = `http://127.0.0.1:5001/${projectId}/europe-west1`;
+const firestoreBase = `http://127.0.0.1:8080/v1/projects/${projectId}/databases/(default)/documents`;
 const apiKey = "fake-api-key";
 const password = "TestOnly-2026!";
 
@@ -19,7 +20,19 @@ async function signIn(email) {
   const body = await response.json();
   assert.equal(response.ok, true, `Auth emulator login failed: ${JSON.stringify(body)}`);
   assert.ok(body.idToken, "Auth emulator did not return an ID token");
-  return body.idToken;
+  return { idToken: body.idToken, uid: body.localId };
+}
+
+async function firestoreRequest(method, path, token, body) {
+  const response = await fetch(`${firestoreBase}/${path}`, {
+    method,
+    headers: {
+      Authorization: `Bearer ${token}`,
+      "Content-Type": "application/json"
+    },
+    ...(body ? { body: JSON.stringify(body) } : {})
+  });
+  return { status: response.status, body: await response.json().catch(() => ({})) };
 }
 
 async function callFunction(name, token, data = {}) {
@@ -42,11 +55,28 @@ function resultOf(response) {
 }
 
 test("Firebase emulator end-to-end employee, manager and admin workflow", async () => {
-  const [employeeToken, managerToken, adminToken] = await Promise.all([
+  const [employee, employee2, manager, admin] = await Promise.all([
     signIn("pracownik1@leavemanager.test"),
+    signIn("pracownik2@leavemanager.test"),
     signIn("manager@leavemanager.test"),
     signIn("admin@leavemanager.test")
   ]);
+  const employeeToken = employee.idToken;
+  const managerToken = manager.idToken;
+  const adminToken = admin.idToken;
+
+  // Firestore rules: own data and direct reports are readable, cross-employee
+  // data and all client-side writes to protected records are denied.
+  assert.equal((await firestoreRequest("GET", `employees/${employee.uid}`, employeeToken)).status, 200);
+  assert.equal((await firestoreRequest("GET", `leaveBalances/${employee.uid}`, employeeToken)).status, 200);
+  assert.equal((await firestoreRequest("GET", `employees/${employee.uid}`, employee2.idToken)).status, 403);
+  assert.equal((await firestoreRequest("GET", `employees/${employee.uid}`, managerToken)).status, 200);
+  assert.equal((await firestoreRequest("PATCH", `leaveBalances/${employee.uid}?updateMask.fieldPaths=availableDays`, employeeToken, {
+    fields: { availableDays: { integerValue: "999" } }
+  })).status, 403);
+  assert.equal((await firestoreRequest("PATCH", "leaveRequests/demo-pending-request?updateMask.fieldPaths=status", employeeToken, {
+    fields: { status: { stringValue: "approved" } }
+  })).status, 403);
 
   const employeeData = resultOf(await callFunction("getMyLeaveData", employeeToken));
   assert.equal(employeeData.role, "employee");
@@ -93,4 +123,8 @@ test("Firebase emulator end-to-end employee, manager and admin workflow", async 
   const adminDirectory = resultOf(await callFunction("getAdminDirectory", adminToken));
   assert.ok(adminDirectory.employees.some((item) => item.displayName === "Anna Testowa"));
   assert.ok(adminDirectory.auditLogs.some((item) => item.targetId === submitted.requestId));
+  const matchingAudit = adminDirectory.auditLogs.find((item) => item.targetId === submitted.requestId);
+  assert.ok(matchingAudit?.id, "Admin audit entry should expose its document ID");
+  assert.equal((await firestoreRequest("GET", `auditLogs/${matchingAudit.id}`, adminToken)).status, 200);
+  assert.equal((await firestoreRequest("GET", `auditLogs/${matchingAudit.id}`, managerToken)).status, 403);
 });
