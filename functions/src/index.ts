@@ -244,10 +244,15 @@ export const submitLeaveRequest = onCall(async (request) => {
       createdAt: FieldValue.serverTimestamp()
     });
 
-    return { requestId: newRequestRef.id, workingDays };
+    return { requestId: newRequestRef.id, workingDays, managerUid };
   });
 
-  return { ...result, status: "pending" };
+  if (result.managerUid) {
+    await notifyUser(result.managerUid, "Nowy wniosek urlopowy", "Otrzymałeś nowy wniosek do rozpatrzenia.", {
+      type: "leave_request_submitted", requestId: result.requestId
+    });
+  }
+  return { requestId: result.requestId, workingDays: result.workingDays, status: "pending" };
 });
 
 export const getMyLeaveData = onCall(async (request) => {
@@ -781,7 +786,7 @@ async function decideLeaveRequest(
   const requestRef = db.collection("leaveRequests").doc(requestId);
   const auditRef = db.collection("auditLogs").doc();
 
-  await db.runTransaction(async (transaction) => {
+  const employeeUid = await db.runTransaction(async (transaction) => {
     const requestSnap = await transaction.get(requestRef);
     if (!requestSnap.exists) {
       throw new HttpsError("not-found", "Nie znaleziono wniosku.");
@@ -855,8 +860,14 @@ async function decideLeaveRequest(
       targetId: requestId,
       createdAt: FieldValue.serverTimestamp()
     });
+    return employeeUid;
   });
 
+  await notifyUser(employeeUid,
+    nextStatus === "approved" ? "Wniosek urlopowy zatwierdzony" : "Wniosek urlopowy odrzucony",
+    nextStatus === "approved" ? "Twój wniosek urlopowy został zatwierdzony." : "Twój wniosek urlopowy został odrzucony.",
+    { type: nextStatus === "approved" ? "leave_request_approved" : "leave_request_rejected", requestId }
+  );
   return { requestId, status: nextStatus };
 }
 
