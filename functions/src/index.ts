@@ -536,16 +536,41 @@ export const getAdminDirectory = onCall(async (request) => {
     throw new HttpsError("permission-denied", "Tylko administrator może zarządzać pracownikami.");
   }
 
-  const snapshot = await db.collection("employees")
-    .where("companyId", "==", user.companyId)
-    .limit(300)
-    .get();
+  const data = (request.data ?? {}) as Record<string, unknown>;
+  const pageSize = data.limit === undefined ? 100 : Number(data.limit);
+  const cursor = data.cursor;
+  if (!Number.isInteger(pageSize) || pageSize < 1 || pageSize > 100) {
+    throw new HttpsError("invalid-argument", "Limit katalogu musi być liczbą całkowitą od 1 do 100.");
+  }
+  if (cursor !== undefined && (typeof cursor !== "string" || !cursor.trim() || cursor.length > 1500)) {
+    throw new HttpsError("invalid-argument", "Nieprawidłowy kursor katalogu pracowników.");
+  }
 
-  // Fetch balances in one batched Admin SDK read instead of issuing up to
-  // 300 independent document reads concurrently.
-  const balanceRefs = snapshot.docs.map((doc) => db.collection("leaveBalances").doc(doc.id));
+  let employeeQuery = db.collection("employees")
+    .where("companyId", "==", user.companyId)
+    .orderBy(FieldPath.documentId(), "asc");
+  if (typeof cursor === "string") {
+    const cursorSnapshot = await db.collection("employees").doc(cursor).get();
+    if (!cursorSnapshot.exists || cursorSnapshot.data()?.companyId !== user.companyId) {
+      throw new HttpsError("invalid-argument", "Kursor nie należy do katalogu tej firmy.");
+    }
+    employeeQuery = employeeQuery.startAfter(cursorSnapshot);
+  }
+  const [snapshot, managersSnapshot] = await Promise.all([
+    employeeQuery.limit(pageSize + 1).get(),
+    db.collection("employees")
+      .where("companyId", "==", user.companyId)
+      .where("role", "==", "manager")
+      .where("active", "==", true)
+      .get()
+  ]);
+  const hasMore = snapshot.docs.length > pageSize;
+  const pageDocs = snapshot.docs.slice(0, pageSize);
+
+  // Fetch balances in one batched Admin SDK read for the current page.
+  const balanceRefs = pageDocs.map((doc) => db.collection("leaveBalances").doc(doc.id));
   const balanceSnapshots = balanceRefs.length > 0 ? await db.getAll(...balanceRefs) : [];
-  const employees = snapshot.docs.map((doc, index) => {
+  const employees = pageDocs.map((doc, index) => {
     const employee = doc.data();
     const balanceSnap = balanceSnapshots[index];
     const balance = balanceSnap.exists && balanceSnap.data()?.companyId === user.companyId
@@ -563,8 +588,12 @@ export const getAdminDirectory = onCall(async (request) => {
       annualLimit: Number(balance?.annualLimit ?? 0)
     };
   });
-
-  employees.sort((a, b) => String(a.displayName).localeCompare(String(b.displayName), "pl"));
+  const managers = managersSnapshot.docs.map((doc) => ({
+    uid: doc.id,
+    displayName: String(doc.data().displayName ?? ""),
+    department: String(doc.data().department ?? "")
+  })).sort((a, b) => a.displayName.localeCompare(b.displayName, "pl"));
+  const nextCursor = hasMore ? pageDocs[pageDocs.length - 1]?.id ?? null : null;
 
   const auditSnapshot = await db.collection("auditLogs")
     .where("companyId", "==", user.companyId)
@@ -599,7 +628,7 @@ export const getAdminDirectory = onCall(async (request) => {
     name: String(doc.data().name ?? "Święto firmowe")
   })).sort((a, b) => a.date.localeCompare(b.date));
 
-  return { employees, auditLogs, departments, holidays };
+  return { employees, managers, nextCursor, hasMore, auditLogs, departments, holidays };
 });
 
 export const saveEmployeeProfile = onCall(async (request) => {
