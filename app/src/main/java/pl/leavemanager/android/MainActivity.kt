@@ -55,6 +55,13 @@ fun LeaveManagerApp() {
     var roleError by remember { mutableStateOf<String?>(null) }
     var roleRefreshAttempt by remember { mutableIntStateOf(0) }
 
+    var email by remember { mutableStateOf("") }
+    var password by remember { mutableStateOf("") }
+    var isRegisterMode by remember { mutableStateOf(false) }
+    var loading by remember { mutableStateOf(false) }
+    var message by remember { mutableStateOf("") }
+    var messageIsError by remember { mutableStateOf(false) }
+
     fun performLogout() {
         val tokenTask = FirebaseMessaging.getInstance().token
         tokenTask.addOnCompleteListener { tokenResult ->
@@ -128,12 +135,6 @@ fun LeaveManagerApp() {
             }
         }
     }
-    var email by remember { mutableStateOf("") }
-    var password by remember { mutableStateOf("") }
-    var isRegisterMode by remember { mutableStateOf(false) }
-    var loading by remember { mutableStateOf(false) }
-    var message by remember { mutableStateOf("") }
-    var messageIsError by remember { mutableStateOf(false) }
 
     MaterialTheme {
         Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
