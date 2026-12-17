@@ -357,6 +357,46 @@ export const getPendingLeaveRequests = onCall(async (request) => {
 });
 
 
+export const getManagerLeaveRequests = onCall(async (request) => {
+  const user = requireUser(request);
+  if (user.role !== "manager" && user.role !== "admin") {
+    throw new HttpsError("permission-denied", "Lista wniosków jest dostępna dla kierownika lub administratora.");
+  }
+  const requestedStatus = (request.data as Record<string, unknown> | undefined)?.status ?? "all";
+  const allowedStatuses = ["all", "pending", "approved", "rejected"];
+  if (typeof requestedStatus !== "string" || !allowedStatuses.includes(requestedStatus)) {
+    throw new HttpsError("invalid-argument", "Nieprawidłowy filtr statusu.");
+  }
+  let query = db.collection("leaveRequests").where("companyId", "==", user.companyId);
+  if (user.role === "manager") query = query.where("managerUid", "==", user.uid);
+  if (requestedStatus !== "all") query = query.where("status", "==", requestedStatus);
+  const snapshot = await query.limit(300).get();
+  const requests = await Promise.all(snapshot.docs.map(async (doc) => {
+    const item = doc.data();
+    const employeeUid = String(item.employeeUid ?? "");
+    const employeeSnap = employeeUid ? await db.collection("employees").doc(employeeUid).get() : null;
+    const employee = employeeSnap?.exists && employeeSnap.data()?.companyId === user.companyId
+      ? employeeSnap.data() : undefined;
+    if (user.role === "manager" && employee?.managerUid !== user.uid) return null;
+    return {
+      id: doc.id,
+      employeeUid,
+      employeeName: employee?.displayName ?? "Pracownik",
+      department: employee?.department ?? "",
+      startDate: item.startDate ?? "",
+      endDate: item.endDate ?? "",
+      workingDays: Number(item.workingDays ?? 0),
+      note: item.note ?? "",
+      status: item.status ?? "pending",
+      createdAt: item.createdAt && typeof item.createdAt.toMillis === "function" ? item.createdAt.toMillis() : null
+    };
+  }));
+  const visibleRequests = requests.filter((item): item is NonNullable<typeof item> => item !== null);
+  visibleRequests.sort((a, b) => String(b.createdAt ?? 0).localeCompare(String(a.createdAt ?? 0)) ||
+    String(a.startDate).localeCompare(String(b.startDate)));
+  return { requests: visibleRequests };
+});
+
 export const getTeamLeaveCalendar = onCall(async (request) => {
   const user = requireUser(request);
   if (user.role !== "manager" && user.role !== "admin") {
