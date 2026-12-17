@@ -386,7 +386,6 @@ export const getTeamLeaveCalendar = onCall(async (request) => {
     const snapshot = await db.collection("leaveRequests")
       .where("companyId", "==", user.companyId)
       .where("employeeUid", "in", chunk)
-      .where("status", "in", ["pending", "approved"])
       .limit(500)
       .get();
     requestDocs.push(...snapshot.docs);
