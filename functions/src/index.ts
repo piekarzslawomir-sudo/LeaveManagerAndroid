@@ -351,15 +351,25 @@ export const getPendingLeaveRequests = onCall(async (request) => {
   }
 
   const snapshot = await query.limit(100).get();
-  const requests = await Promise.all(snapshot.docs.map(async (doc) => {
+  const employeeUids = [...new Set(snapshot.docs
+    .map((doc) => String(doc.data().employeeUid ?? ""))
+    .filter((uid) => uid.length > 0))];
+  const employeeRefs = employeeUids.map((uid) => db.collection("employees").doc(uid));
+  const employeeSnapshots = employeeRefs.length > 0 ? await db.getAll(...employeeRefs) : [];
+  const employeeByUid = new Map(employeeSnapshots.map((employeeSnap) => [
+    employeeSnap.id,
+    employeeSnap.exists && employeeSnap.data()?.companyId === user.companyId
+      ? employeeSnap.data()
+      : undefined
+  ]));
+
+  const requests = snapshot.docs.map((doc) => {
     const item = doc.data();
     const employeeUid = String(item.employeeUid ?? "");
-    const employeeSnap = employeeUid
-      ? await db.collection("employees").doc(employeeUid).get()
-      : null;
-    const employee = employeeSnap?.exists && employeeSnap.data()?.companyId === user.companyId
-      ? employeeSnap.data()
-      : undefined;
+    const employee = employeeByUid.get(employeeUid);
+    // Keep manager authorization tied to the employee's current assignment,
+    // not only the managerUid copied into the leave request.
+    if (user.role === "manager" && employee?.managerUid !== user.uid) return null;
 
     return {
       id: doc.id,
@@ -374,12 +384,11 @@ export const getPendingLeaveRequests = onCall(async (request) => {
         ? item.createdAt.toMillis()
         : null
     };
-  }));
+  }).filter((item): item is NonNullable<typeof item> => item !== null);
 
   requests.sort((a, b) => String(a.startDate).localeCompare(String(b.startDate)));
   return { requests };
 });
-
 
 export const getManagerLeaveRequests = onCall(async (request) => {
   const user = requireUser(request);
