@@ -1,6 +1,8 @@
 import { countWorkingDays, dateKey, overlaps } from "./leaveDomain";
 import { initializeApp } from "firebase-admin/app";
 import { getAuth } from "firebase-admin/auth";
+import { getMessaging } from "firebase-admin/messaging";
+import { createHash } from "node:crypto";
 import { FieldValue, getFirestore } from "firebase-admin/firestore";
 import { setGlobalOptions } from "firebase-functions/v2";
 import { CallableRequest, HttpsError, onCall } from "firebase-functions/v2/https";
@@ -10,6 +12,75 @@ setGlobalOptions({ region: "europe-west1", maxInstances: 10 });
 
 const db = getFirestore();
 const auth = getAuth();
+
+function fcmTokenId(token: string): string {
+  return createHash("sha256").update(token).digest("hex");
+}
+
+async function notifyUser(
+  uid: string,
+  title: string,
+  body: string,
+  data: Record<string, string>
+): Promise<void> {
+  // The Firebase Emulator Suite has no FCM emulator. Keep integration tests offline.
+  if (process.env.FUNCTIONS_EMULATOR === "true") return;
+  try {
+    const snapshot = await db.collection("userDevices").doc(uid).collection("tokens").get();
+    const entries = snapshot.docs
+      .map((doc) => ({ ref: doc.ref, token: String(doc.data().token ?? "") }))
+      .filter((entry) => entry.token.length > 0);
+
+    for (let offset = 0; offset < entries.length; offset += 500) {
+      const chunk = entries.slice(offset, offset + 500);
+      const result = await getMessaging().sendEachForMulticast({
+        tokens: chunk.map((entry) => entry.token),
+        notification: { title, body },
+        data
+      });
+      const cleanup = db.batch();
+      let hasInvalidTokens = false;
+      result.responses.forEach((response, index) => {
+        if (!response.success &&
+            response.error?.code === "messaging/registration-token-not-registered") {
+          cleanup.delete(chunk[index].ref);
+          hasInvalidTokens = true;
+        }
+      });
+      if (hasInvalidTokens) await cleanup.commit();
+    }
+  } catch (error) {
+    // A push failure must never roll back a leave request or its balance transaction.
+    console.warn("Nie udało się wysłać powiadomienia push.", error);
+  }
+}
+
+export const registerFcmToken = onCall(async (request) => {
+  const user = requireUser(request);
+  const token = typeof (request.data as Record<string, unknown> | undefined)?.token === "string"
+    ? String((request.data as Record<string, unknown>).token).trim()
+    : "";
+  if (token.length < 20 || token.length > 4096) {
+    throw new HttpsError("invalid-argument", "Nieprawidłowy token urządzenia.");
+  }
+  await db.collection("userDevices").doc(user.uid).collection("tokens").doc(fcmTokenId(token)).set({
+    token,
+    updatedAt: FieldValue.serverTimestamp()
+  }, { merge: true });
+  return { status: "registered" };
+});
+
+export const unregisterFcmToken = onCall(async (request) => {
+  const user = requireUser(request);
+  const token = typeof (request.data as Record<string, unknown> | undefined)?.token === "string"
+    ? String((request.data as Record<string, unknown>).token).trim()
+    : "";
+  if (token.length < 20 || token.length > 4096) {
+    throw new HttpsError("invalid-argument", "Nieprawidłowy token urządzenia.");
+  }
+  await db.collection("userDevices").doc(user.uid).collection("tokens").doc(fcmTokenId(token)).delete();
+  return { status: "unregistered" };
+});
 
 type UserContext = {
   uid: string;
