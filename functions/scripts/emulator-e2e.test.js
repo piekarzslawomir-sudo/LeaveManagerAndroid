@@ -382,6 +382,13 @@ test("Firebase emulator end-to-end employee, manager and admin workflow", async 
     startDate: "2027-05-10", endDate: "2027-05-11", note: "Wniosek oczekujący przy zmianie kierownika"
   }));
   assert.equal(reassignmentPending.status, "pending");
+  // Deactivation must not strand an unresolved request; Auth disabled state
+  // is rolled back when the Firestore precondition rejects the operation.
+  const blockedPendingDeactivation = await callFunction("setEmployeeActive", adminToken, {
+    uid: employee.uid, active: false
+  });
+  assert.equal(blockedPendingDeactivation.status, 400);
+  assert.equal(blockedPendingDeactivation.body.error?.status, "FAILED_PRECONDITION");
   const blockedReassignment = await callFunction("saveEmployeeProfile", adminToken, {
     uid: employee.uid, displayName: "Anna Testowa", department: "Produkcja",
     managerUid: manager2.uid, role: "employee", annualLimit: 26
