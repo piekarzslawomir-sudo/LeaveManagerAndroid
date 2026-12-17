@@ -254,6 +254,29 @@ fun LeaveManagerApp() {
                                 color = MaterialTheme.colorScheme.onPrimary
                             ) else Text(if (isRegisterMode) "Zarejestruj konto" else "Zaloguj")
                         }
+                        if (!isRegisterMode) {
+                            TextButton(
+                                enabled = !loading,
+                                onClick = {
+                                    val normalizedEmail = email.trim()
+                                    if (normalizedEmail.isBlank() || !android.util.Patterns.EMAIL_ADDRESS.matcher(normalizedEmail).matches()) {
+                                        message = "Najpierw wpisz poprawny adres e-mail."
+                                        messageIsError = true
+                                    } else {
+                                        loading = true
+                                        auth.sendPasswordResetEmail(normalizedEmail).addOnCompleteListener { result ->
+                                            loading = false
+                                            message = if (result.isSuccessful) {
+                                                "Jeśli konto istnieje, wysłaliśmy instrukcję zmiany hasła na adres $normalizedEmail."
+                                            } else {
+                                                "Nie udało się wysłać instrukcji zmiany hasła. Spróbuj ponownie."
+                                            }
+                                            messageIsError = !result.isSuccessful
+                                        }
+                                    }
+                                }
+                            ) { Text("Nie pamiętasz hasła?") }
+                        }
                         TextButton(
                             enabled = !loading,
                             onClick = {
