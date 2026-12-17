@@ -43,6 +43,8 @@ fun ManagerHomeScreen(email: String, isAdmin: Boolean = false, onLogout: () -> U
     val functions = remember { FirebaseFunctions.getInstance("europe-west1") }
     var requests by remember { mutableStateOf<List<ManagerLeaveRequest>>(emptyList()) }
     var loading by remember { mutableStateOf(true) }
+    var loadingMore by remember { mutableStateOf(false) }
+    var nextCursor by remember { mutableStateOf<String?>(null) }
     var actionInProgress by remember { mutableStateOf<String?>(null) }
     var message by remember { mutableStateOf("") }
     var messageIsError by remember { mutableStateOf(false) }
@@ -53,14 +55,21 @@ fun ManagerHomeScreen(email: String, isAdmin: Boolean = false, onLogout: () -> U
     var calendarLoading by remember { mutableStateOf(true) }
     var selectedCalendarDay by remember { mutableStateOf<LocalDate?>(null) }
 
-    fun loadRequests() {
-        loading = true
-        functions.getHttpsCallable("getManagerLeaveRequests").call(mapOf("status" to "all"))
+    fun loadRequests(status: String = requestStatusFilter, cursor: String? = null) {
+        if (cursor == null) {
+            loading = true
+            nextCursor = null
+        } else {
+            loadingMore = true
+        }
+        val payload = mutableMapOf<String, Any>("status" to status, "limit" to 50)
+        if (cursor != null) payload["cursor"] = cursor
+        functions.getHttpsCallable("getManagerLeaveRequests").call(payload)
             .addOnSuccessListener { result ->
                 @Suppress("UNCHECKED_CAST")
                 val root = result.getData() as? Map<String, Any?>
                 val raw = root?.get("requests") as? List<Map<String, Any?>>
-                requests = raw.orEmpty().mapNotNull { item ->
+                val page = raw.orEmpty().mapNotNull { item ->
                     val id = item["id"] as? String ?: return@mapNotNull null
                     ManagerLeaveRequest(
                         id = id,
@@ -73,12 +82,16 @@ fun ManagerHomeScreen(email: String, isAdmin: Boolean = false, onLogout: () -> U
                         status = item["status"] as? String ?: "pending"
                     )
                 }
+                requests = if (cursor == null) page else requests + page
+                nextCursor = root?.get("nextCursor") as? String
                 loading = false
+                loadingMore = false
                 message = ""
                 messageIsError = false
             }
             .addOnFailureListener { error ->
                 loading = false
+                loadingMore = false
                 message = error.localizedMessage ?: "Nie udało się pobrać wniosków."
                 messageIsError = true
             }
@@ -118,7 +131,7 @@ fun ManagerHomeScreen(email: String, isAdmin: Boolean = false, onLogout: () -> U
                 actionInProgress = null
                 message = if (approve) "Wniosek został zatwierdzony." else "Wniosek został odrzucony."
                 messageIsError = false
-                loadRequests()
+                loadRequests(requestStatusFilter)
                 loadCalendar()
             }
             .addOnFailureListener { error ->
@@ -144,7 +157,7 @@ fun ManagerHomeScreen(email: String, isAdmin: Boolean = false, onLogout: () -> U
         Spacer(Modifier.height(16.dp))
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text("Wnioski do rozpatrzenia", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
-            TextButton(enabled = !loading, onClick = { loadRequests() }) { Text("Odśwież") }
+            TextButton(enabled = !loading && !loadingMore, onClick = { loadRequests(requestStatusFilter) }) { Text("Odśwież") }
         }
         Spacer(Modifier.height(18.dp))
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -225,17 +238,16 @@ fun ManagerHomeScreen(email: String, isAdmin: Boolean = false, onLogout: () -> U
             listOf("all" to "Wszystkie", "pending" to "Oczekujące", "approved" to "Zatwierdzone", "rejected" to "Odrzucone").forEach { (value, label) ->
                 FilterChip(
                     selected = requestStatusFilter == value,
-                    onClick = { requestStatusFilter = value },
+                    onClick = { requestStatusFilter = value; loadRequests(value) },
                     label = { Text(label) }
                 )
             }
         }
+        Text("Załadowano: ${requests.size} wniosków", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         val visibleRequests = requests.filter { item ->
-            val matchesStatus = requestStatusFilter == "all" || item.status == requestStatusFilter
             val query = requestSearch.trim().lowercase(Locale("pl"))
-            val matchesSearch = query.isBlank() || item.employeeName.lowercase(Locale("pl")).contains(query) ||
+            query.isBlank() || item.employeeName.lowercase(Locale("pl")).contains(query) ||
                 item.department.lowercase(Locale("pl")).contains(query)
-            matchesStatus && matchesSearch
         }
         if (loading) {
             Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
@@ -294,6 +306,18 @@ fun ManagerHomeScreen(email: String, isAdmin: Boolean = false, onLogout: () -> U
                                     onClick = { decide(item.id, false) }
                                 ) { Text("Odrzuć") }
                             }
+                        }
+                    }
+                }
+                if (nextCursor != null) {
+                    item {
+                        OutlinedButton(
+                            onClick = { loadRequests(requestStatusFilter, nextCursor) },
+                            enabled = !loadingMore,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            if (loadingMore) CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
+                            else Text("Załaduj kolejne wnioski")
                         }
                     }
                 }
