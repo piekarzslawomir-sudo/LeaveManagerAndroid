@@ -73,6 +73,17 @@ test("Firebase emulator end-to-end employee, manager and admin workflow", async 
   assert.equal(tokenRegistration.status, "registered");
   const tokenRemoval = resultOf(await callFunction("unregisterFcmToken", employeeToken, { token: deviceTokenForTest }));
   assert.equal(tokenRemoval.status, "unregistered");
+  const shortDeviceToken = await callFunction("registerFcmToken", employeeToken, { token: "too-short" });
+  assert.equal(shortDeviceToken.status, 400);
+  assert.equal(shortDeviceToken.body.error?.status, "INVALID_ARGUMENT");
+  const missingDeviceToken = await callFunction("unregisterFcmToken", employeeToken, {});
+  assert.equal(missingDeviceToken.status, 400);
+  assert.equal(missingDeviceToken.body.error?.status, "INVALID_ARGUMENT");
+  const unverifiedDeviceToken = await callFunction("registerFcmToken", unverified.idToken, {
+    token: "unverified-emulator-device-token-123456789"
+  });
+  assert.equal(unverifiedDeviceToken.status, 400);
+  assert.equal(unverifiedDeviceToken.body.error?.status, "FAILED_PRECONDITION");
 
   // Firestore rules: own data and direct reports are readable, cross-employee
   // data and all client-side writes to protected records are denied.
