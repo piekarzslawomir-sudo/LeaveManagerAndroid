@@ -24,7 +24,8 @@ const accounts = [
   { key: "admin", email: "admin@leavemanager.test", name: "Testowy Administrator", role: "admin", department: "", managerUid: "" },
   { key: "manager", email: "manager@leavemanager.test", name: "Testowy Kierownik", role: "manager", department: "Produkcja", managerUid: "" },
   { key: "employee1", email: "pracownik1@leavemanager.test", name: "Anna Testowa", role: "employee", department: "Produkcja", managerKey: "manager" },
-  { key: "employee2", email: "pracownik2@leavemanager.test", name: "Jan Testowy", role: "employee", department: "Produkcja", managerKey: "manager" }
+  { key: "employee2", email: "pracownik2@leavemanager.test", name: "Jan Testowy", role: "employee", department: "Produkcja", managerKey: "manager" },
+  { key: "outsider", email: "pracownik-inna-firma@leavemanager.test", name: "Piotr Inna Firma", role: "employee", department: "Administracja", companyId: "other-company" }
 ];
 
 async function getOrCreateAccount(account) {
@@ -42,7 +43,7 @@ async function getOrCreateAccount(account) {
       disabled: false
     });
   }
-  await auth.setCustomUserClaims(user.uid, { companyId, role: account.role });
+  await auth.setCustomUserClaims(user.uid, { companyId: account.companyId || companyId, role: account.role });
   return user;
 }
 
@@ -101,7 +102,7 @@ async function main() {
     console.log(account.role + " | " + account.email + " | " + password + " | UID: " + users[account.key].uid);
   }
   console.log("\nFirma: " + companyId);
-  console.log("Dodano dwa profile pracowników, salda 26 dni i przykładowy oczekujący wniosek.");
+  console.log("Dodano profile i salda pracowników w dwóch odizolowanych firmach oraz przykładowy wniosek.");
   console.log("Te konta nie istnieją w produkcyjnym Firebase i nie można ich tam użyć.");
 }
 
