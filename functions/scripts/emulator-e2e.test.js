@@ -218,7 +218,12 @@ test("Firebase emulator end-to-end employee, manager and admin workflow", async 
   ));
 
   const adminDirectory = resultOf(await callFunction("getAdminDirectory", adminToken));
-  assert.ok(adminDirectory.employees.some((item) => item.displayName === "Anna Testowa"));
+  assert.ok(adminDirectory.employees.some((item) =>
+    item.displayName === "Anna Testowa" &&
+    item.availableDays === 24 &&
+    item.usedDays === 2 &&
+    item.annualLimit === 26
+  ), "Admin directory should return the employee profile and matching company balance");
   assert.ok(adminDirectory.auditLogs.some((item) => item.targetId === submitted.requestId));
   const matchingAudit = adminDirectory.auditLogs.find((item) => item.targetId === submitted.requestId);
   assert.ok(matchingAudit?.id, "Admin audit entry should expose its document ID");
