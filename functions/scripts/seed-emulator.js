@@ -61,11 +61,6 @@ async function main() {
     createdAt: FieldValue.serverTimestamp()
   }, { merge: true });
 
-  await db.collection("companies").doc("other-company").set({
-    name: "Druga firma testowa",
-    createdAt: FieldValue.serverTimestamp()
-  }, { merge: true });
-
   await db.collection("departments").doc("demo-production").set({
     companyId, name: "Produkcja", active: true,
     createdAt: FieldValue.serverTimestamp(), updatedAt: FieldValue.serverTimestamp()
