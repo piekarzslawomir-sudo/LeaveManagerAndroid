@@ -142,6 +142,24 @@ test("Firebase emulator end-to-end employee, manager and admin workflow", async 
   assert.equal(submitted.workingDays, 2);
   assert.ok(submitted.requestId);
 
+  const invalidManagerPageSize = await callFunction("getManagerLeaveRequests", managerToken, { status: "all", limit: 101 });
+  assert.equal(invalidManagerPageSize.status, 400);
+  assert.equal(invalidManagerPageSize.body.error?.status, "INVALID_ARGUMENT");
+  const managerFirstPage = resultOf(await callFunction("getManagerLeaveRequests", managerToken, { status: "all", limit: 1 }));
+  assert.equal(managerFirstPage.requests.length, 1);
+  assert.ok(managerFirstPage.nextCursor, "First page should return a cursor when more requests exist");
+  const managerSecondPage = resultOf(await callFunction("getManagerLeaveRequests", managerToken, {
+    status: "all", limit: 1, cursor: managerFirstPage.nextCursor
+  }));
+  assert.equal(managerSecondPage.requests.length, 1);
+  assert.notEqual(managerFirstPage.requests[0].id, managerSecondPage.requests[0].id);
+  assert.equal(managerSecondPage.nextCursor, null);
+  const invalidManagerCursor = await callFunction("getManagerLeaveRequests", managerToken, {
+    status: "all", cursor: "does-not-exist"
+  });
+  assert.equal(invalidManagerCursor.status, 400);
+  assert.equal(invalidManagerCursor.body.error?.status, "INVALID_ARGUMENT");
+
   const employeeCalendarDenied = await callFunction("getTeamLeaveCalendar", employeeToken, { month: "2027-01" });
   assert.equal(employeeCalendarDenied.status, 403);
   assert.equal(employeeCalendarDenied.body.error?.status, "PERMISSION_DENIED");
