@@ -49,6 +49,7 @@ fun AdminHomeScreen(email: String, onLogout: () -> Unit) {
     var message by remember { mutableStateOf("") }
     var messageIsError by remember { mutableStateOf(false) }
     var pendingActiveChange by remember { mutableStateOf<Pair<AdminEmployee, Boolean>?>(null) }
+    var employeeSearch by remember { mutableStateOf("") }
 
     fun loadEmployees() {
         loading = true
@@ -137,6 +138,15 @@ fun AdminHomeScreen(email: String, onLogout: () -> Unit) {
 
     LaunchedEffect(Unit) { loadEmployees() }
     val formScrollState = rememberScrollState()
+    val filteredEmployees = remember(employees, employeeSearch) {
+        val query = employeeSearch.trim().lowercase(java.util.Locale.ROOT)
+        if (query.isBlank()) employees else employees.filter { employee ->
+            employee.displayName.lowercase(java.util.Locale.ROOT).contains(query) ||
+                employee.department.lowercase(java.util.Locale.ROOT).contains(query) ||
+                employee.uid.lowercase(java.util.Locale.ROOT).contains(query) ||
+                employee.managerUid.lowercase(java.util.Locale.ROOT).contains(query)
+        }
+    }
 
     Column(Modifier.fillMaxSize().padding(20.dp).then(if (editing) Modifier.verticalScroll(formScrollState) else Modifier)) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -306,7 +316,7 @@ fun AdminHomeScreen(email: String, onLogout: () -> Unit) {
             }
         } else {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("Pracownicy (${employees.size})", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+                Text("Pracownicy (${if (employeeSearch.isBlank()) employees.size else "${filteredEmployees.size}/${employees.size}"})", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
                 TextButton(enabled = !loading, onClick = { loadEmployees() }) { Text("Odśwież") }
             }
             Button(onClick = { startNewEmployee() }, modifier = Modifier.fillMaxWidth()) { Text("＋  Dodaj konto do firmy") }
@@ -315,13 +325,25 @@ fun AdminHomeScreen(email: String, onLogout: () -> Unit) {
                 Text("Ustawienia firmy • działy i święta")
             }
             Spacer(Modifier.height(8.dp))
+            OutlinedTextField(
+                value = employeeSearch,
+                onValueChange = { employeeSearch = it },
+                label = { Text("Szukaj: nazwisko, dział lub UID") },
+                modifier = Modifier.fillMaxWidth(),
+                singleLine = true
+            )
+            Spacer(Modifier.height(8.dp))
             if (loading) {
                 Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
             } else if (employees.isEmpty()) {
                 Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) { Text("Brak przypisanych pracowników.") }
+            } else if (filteredEmployees.isEmpty()) {
+                Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
+                    Text("Nie znaleziono pracowników pasujących do wyszukiwania.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
             } else {
                 LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    items(employees, key = { it.uid }) { employee ->
+                    items(filteredEmployees, key = { it.uid }) { employee ->
                         Card(Modifier.fillMaxWidth().clickable { editEmployee(employee) }) {
                             Column(Modifier.padding(14.dp)) {
                                 Row(verticalAlignment = Alignment.CenterVertically) {
