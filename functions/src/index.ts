@@ -459,9 +459,13 @@ export const getAdminDirectory = onCall(async (request) => {
     .limit(300)
     .get();
 
-  const employees = await Promise.all(snapshot.docs.map(async (doc) => {
+  // Fetch balances in one batched Admin SDK read instead of issuing up to
+  // 300 independent document reads concurrently.
+  const balanceRefs = snapshot.docs.map((doc) => db.collection("leaveBalances").doc(doc.id));
+  const balanceSnapshots = balanceRefs.length > 0 ? await db.getAll(...balanceRefs) : [];
+  const employees = snapshot.docs.map((doc, index) => {
     const employee = doc.data();
-    const balanceSnap = await db.collection("leaveBalances").doc(doc.id).get();
+    const balanceSnap = balanceSnapshots[index];
     const balance = balanceSnap.exists && balanceSnap.data()?.companyId === user.companyId
       ? balanceSnap.data()
       : undefined;
@@ -476,7 +480,7 @@ export const getAdminDirectory = onCall(async (request) => {
       usedDays: Number(balance?.usedDays ?? 0),
       annualLimit: Number(balance?.annualLimit ?? 0)
     };
-  }));
+  });
 
   employees.sort((a, b) => String(a.displayName).localeCompare(String(b.displayName), "pl"));
 
