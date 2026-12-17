@@ -104,6 +104,18 @@ test("Firebase emulator end-to-end employee, manager and admin workflow", async 
     fields: { token: { stringValue: "forged-token-value-123456789" } }
   })).status, 403);
 
+  // Concurrent overlapping submissions for one employee must be serialized.
+  // Exactly one request may be created even when both transactions start together.
+  const concurrentRange = { startDate: "2027-04-12", endDate: "2027-04-13", note: "Równoległy test nakładania" };
+  const concurrentSubmissions = await Promise.all([
+    callFunction("submitLeaveRequest", employee2.idToken, concurrentRange),
+    callFunction("submitLeaveRequest", employee2.idToken, concurrentRange)
+  ]);
+  assert.equal(concurrentSubmissions.filter((item) => item.status === 200).length, 1);
+  assert.equal(concurrentSubmissions.filter((item) =>
+    item.status === 409 && item.body.error?.status === "ALREADY_EXISTS"
+  ).length, 1);
+
   const employeeData = resultOf(await callFunction("getMyLeaveData", employeeToken));
   assert.equal(employeeData.role, "employee");
   assert.equal(employeeData.balance.availableDays, 26);
