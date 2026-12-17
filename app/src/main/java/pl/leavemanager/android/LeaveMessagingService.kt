@@ -3,6 +3,8 @@ package pl.leavemanager.android
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
+import android.Manifest
+import android.content.pm.PackageManager
 import android.os.Build
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
@@ -12,6 +14,10 @@ import com.google.firebase.messaging.RemoteMessage
 class LeaveMessagingService : FirebaseMessagingService() {
     override fun onNewToken(token: String) {
         super.onNewToken(token)
+        if (BuildConfig.DEBUG) {
+            com.google.firebase.functions.FirebaseFunctions.getInstance("europe-west1")
+                .useEmulator(BuildConfig.FIREBASE_EMULATOR_HOST, 5001)
+        }
         if (com.google.firebase.auth.FirebaseAuth.getInstance().currentUser != null) {
             com.google.firebase.functions.FirebaseFunctions.getInstance("europe-west1")
                 .getHttpsCallable("registerFcmToken")
@@ -21,6 +27,9 @@ class LeaveMessagingService : FirebaseMessagingService() {
 
     override fun onMessageReceived(message: RemoteMessage) {
         super.onMessageReceived(message)
+        if (Build.VERSION.SDK_INT >= 33 &&
+            checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+        ) return
         val channelId = "leave_updates"
         val manager = getSystemService(NotificationManager::class.java)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
