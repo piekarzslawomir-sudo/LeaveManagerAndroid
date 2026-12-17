@@ -160,8 +160,9 @@ fun AdminHomeScreen(email: String, onLogout: () -> Unit) {
 
     LaunchedEffect(Unit) { loadEmployees() }
     val formScrollState = rememberScrollState()
-    val departmentOptions = remember(employees) {
-        listOf("Wszystkie") + employees.map { it.department }.filter { it.isNotBlank() }.distinct().sorted()
+    val departmentOptions = remember(employees, departments) {
+        listOf("Wszystkie") + (departments.map { it.name } + employees.map { it.department })
+            .filter { it.isNotBlank() }.distinct().sorted()
     }
     val filteredEmployees = remember(employees, employeeSearch, departmentFilter, roleFilter, activeFilter) {
         val query = employeeSearch.trim().lowercase(java.util.Locale.ROOT)
@@ -387,8 +388,19 @@ fun AdminHomeScreen(email: String, onLogout: () -> Unit) {
                 FilterChip(selected = activeFilter == "active", onClick = { activeFilter = "active" }, label = { Text("Aktywne") })
                 FilterChip(selected = activeFilter == "inactive", onClick = { activeFilter = "inactive" }, label = { Text("Nieaktywne") })
             }
-            Text("Wyniki: ${filteredEmployees.size} z ${employees.size}", style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(
+                "Wyniki: ${filteredEmployees.size} z ${employees.size}" +
+                    if (employeeNextCursor != null) " • katalog niepełny" else " • pełny katalog",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            if (employeeNextCursor != null) {
+                Text(
+                    "Wyszukiwanie i filtry obejmują załadowane rekordy. Pobierz kolejne strony, aby rozszerzyć wyniki.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
             Spacer(Modifier.height(8.dp))
             if (loading) {
                 Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
