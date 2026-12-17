@@ -25,20 +25,21 @@ const accounts = [
   { key: "manager", email: "manager@leavemanager.test", name: "Testowy Kierownik", role: "manager", department: "Produkcja", managerUid: "" },
   { key: "employee1", email: "pracownik1@leavemanager.test", name: "Anna Testowa", role: "employee", department: "Produkcja", managerKey: "manager" },
   { key: "employee2", email: "pracownik2@leavemanager.test", name: "Jan Testowy", role: "employee", department: "Produkcja", managerKey: "manager" },
-  { key: "outsider", email: "pracownik-inna-firma@leavemanager.test", name: "Piotr Inna Firma", role: "employee", department: "Administracja", companyId: "other-company" }
+  { key: "outsider", email: "pracownik-inna-firma@leavemanager.test", name: "Piotr Inna Firma", role: "employee", department: "Administracja", companyId: "other-company" },
+  { key: "unverified", email: "niezweryfikowany@leavemanager.test", name: "Użytkownik Niezweryfikowany", role: "employee", department: "Produkcja", managerKey: "manager", emailVerified: false }
 ];
 
 async function getOrCreateAccount(account) {
   let user;
   try {
     user = await auth.getUserByEmail(account.email);
-    user = await auth.updateUser(user.uid, { password, emailVerified: true, disabled: false, displayName: account.name });
+    user = await auth.updateUser(user.uid, { password, emailVerified: account.emailVerified !== false, disabled: false, displayName: account.name });
   } catch (error) {
     if (error.code !== "auth/user-not-found") throw error;
     user = await auth.createUser({
       email: account.email,
       password,
-      emailVerified: true,
+      emailVerified: account.emailVerified !== false,
       displayName: account.name,
       disabled: false
     });
