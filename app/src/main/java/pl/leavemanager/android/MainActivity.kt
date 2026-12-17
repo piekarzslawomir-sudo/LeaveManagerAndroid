@@ -21,6 +21,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import com.google.firebase.auth.FirebaseAuth
+import com.google.firebase.auth.FirebaseAuthException
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.functions.FirebaseFunctions
 import com.google.firebase.messaging.FirebaseMessaging
@@ -48,6 +49,28 @@ class MainActivity : ComponentActivity() {
             )
         }
         setContent { LeaveManagerApp() }
+    }
+}
+
+private fun authenticationErrorMessage(error: Exception?, registering: Boolean): String {
+    val code = (error as? FirebaseAuthException)?.errorCode
+    return when (code) {
+        "ERROR_INVALID_EMAIL" -> "Podany adres e-mail jest nieprawidłowy."
+        "ERROR_EMAIL_ALREADY_IN_USE" -> "Konto z tym adresem e-mail już istnieje. Zaloguj się."
+        "ERROR_WEAK_PASSWORD" -> "Hasło jest zbyt słabe. Użyj co najmniej 6 znaków."
+        "ERROR_USER_NOT_FOUND", "ERROR_WRONG_PASSWORD", "ERROR_INVALID_CREDENTIAL" ->
+            "Nieprawidłowy e-mail lub hasło."
+        "ERROR_TOO_MANY_REQUESTS" ->
+            "Zbyt wiele prób logowania. Odczekaj chwilę i spróbuj ponownie."
+        "ERROR_NETWORK_REQUEST_FAILED" ->
+            "Brak połączenia z internetem. Sprawdź sieć i spróbuj ponownie."
+        "ERROR_USER_DISABLED" ->
+            "To konto zostało dezaktywowane. Skontaktuj się z administratorem."
+        else -> if (registering) {
+            "Nie udało się utworzyć konta. Sprawdź połączenie i ustawienia logowania w Firebase."
+        } else {
+            "Nie udało się zalogować. Sprawdź dane logowania i połączenie z internetem."
+        }
     }
 }
 
@@ -284,11 +307,7 @@ fun LeaveManagerApp() {
                                         task.addOnCompleteListener { result ->
                                             if (!result.isSuccessful) {
                                                 loading = false
-                                                message = if (isRegisterMode) {
-                                                    "Nie udało się utworzyć konta. Sprawdź, czy e-mail nie jest już zarejestrowany i czy logowanie E-mail/hasło jest włączone w Firebase."
-                                                } else {
-                                                    "Nie udało się zalogować. Sprawdź e-mail i hasło."
-                                                }
+                                                message = authenticationErrorMessage(result.exception, isRegisterMode)
                                                 messageIsError = true
                                             } else {
                                                 val user = result.result?.user
