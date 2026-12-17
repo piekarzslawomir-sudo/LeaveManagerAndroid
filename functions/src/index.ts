@@ -430,7 +430,7 @@ export const getManagerLeaveRequests = onCall(async (request) => {
   let orderedQuery = query
     .orderBy("createdAt", "desc")
     .orderBy(FieldPath.documentId(), "desc");
-  let scanCursor: FirebaseFirestore.QueryDocumentSnapshot | undefined;
+  let scanCursor: FirebaseFirestore.DocumentSnapshot | undefined;
   if (typeof cursorId === "string") {
     const cursorSnapshot = await db.collection("leaveRequests").doc(cursorId).get();
     const cursorData = cursorSnapshot.data();
