@@ -371,14 +371,23 @@ export const getManagerLeaveRequests = onCall(async (request) => {
   if (user.role === "manager") query = query.where("managerUid", "==", user.uid);
   if (requestedStatus !== "all") query = query.where("status", "==", requestedStatus);
   const snapshot = await query.limit(300).get();
-  const requests = await Promise.all(snapshot.docs.map(async (doc) => {
+  const employeeUids = [...new Set(snapshot.docs
+    .map((doc) => String(doc.data().employeeUid ?? ""))
+    .filter((uid) => uid.length > 0))];
+  const employeeRefs = employeeUids.map((uid) => db.collection("employees").doc(uid));
+  const employeeSnapshots = employeeRefs.length > 0 ? await db.getAll(...employeeRefs) : [];
+  const employeeByUid = new Map(employeeSnapshots.map((employeeSnap) => [
+    employeeSnap.id,
+    employeeSnap.exists && employeeSnap.data()?.companyId === user.companyId
+      ? employeeSnap.data()
+      : undefined
+  ]));
+  const visibleRequests = snapshot.docs.flatMap((doc) => {
     const item = doc.data();
     const employeeUid = String(item.employeeUid ?? "");
-    const employeeSnap = employeeUid ? await db.collection("employees").doc(employeeUid).get() : null;
-    const employee = employeeSnap?.exists && employeeSnap.data()?.companyId === user.companyId
-      ? employeeSnap.data() : undefined;
-    if (user.role === "manager" && employee?.managerUid !== user.uid) return null;
-    return {
+    const employee = employeeByUid.get(employeeUid);
+    if (user.role === "manager" && employee?.managerUid !== user.uid) return [];
+    return [{
       id: doc.id,
       employeeUid,
       employeeName: employee?.displayName ?? "Pracownik",
@@ -389,9 +398,8 @@ export const getManagerLeaveRequests = onCall(async (request) => {
       note: item.note ?? "",
       status: item.status ?? "pending",
       createdAt: item.createdAt && typeof item.createdAt.toMillis === "function" ? item.createdAt.toMillis() : null
-    };
-  }));
-  const visibleRequests = requests.filter((item): item is NonNullable<typeof item> => item !== null);
+    }];
+  });
   visibleRequests.sort((a, b) => String(b.createdAt ?? 0).localeCompare(String(a.createdAt ?? 0)) ||
     String(a.startDate).localeCompare(String(b.startDate)));
   return { requests: visibleRequests };
