@@ -415,8 +415,10 @@ export const getManagerLeaveRequests = onCall(async (request) => {
     throw new HttpsError("invalid-argument", "Limit strony musi być liczbą całkowitą od 1 do 100.");
   }
 
+  // Manager visibility follows the employee's current assignment. Historical
+  // requests retain their original managerUid for audit purposes, so filtering
+  // the query by that snapshot would hide them from a newly assigned manager.
   let query = db.collection("leaveRequests").where("companyId", "==", user.companyId);
-  if (user.role === "manager") query = query.where("managerUid", "==", user.uid);
   if (requestedStatus !== "all") query = query.where("status", "==", requestedStatus);
 
   const cursorId = data.cursor;
@@ -432,7 +434,6 @@ export const getManagerLeaveRequests = onCall(async (request) => {
     const cursorSnapshot = await db.collection("leaveRequests").doc(cursorId).get();
     const cursorData = cursorSnapshot.data();
     if (!cursorSnapshot.exists || cursorData?.companyId !== user.companyId ||
-        (user.role === "manager" && cursorData?.managerUid !== user.uid) ||
         (requestedStatus !== "all" && cursorData?.status !== requestedStatus)) {
       throw new HttpsError("invalid-argument", "Kursor nie należy do wybranego zakresu wniosków.");
     }
