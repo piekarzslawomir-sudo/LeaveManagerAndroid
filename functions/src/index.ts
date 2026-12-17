@@ -352,12 +352,11 @@ export const getPendingLeaveRequests = onCall(async (request) => {
     throw new HttpsError("permission-denied", "Lista oczekujących wniosków jest dostępna dla kierownika lub administratora.");
   }
 
-  let query = db.collection("leaveRequests")
+  // Pending work follows the employee's current manager assignment.
+  // managerUid on a leave request is retained as a historical snapshot only.
+  const query = db.collection("leaveRequests")
     .where("companyId", "==", user.companyId)
     .where("status", "==", "pending");
-  if (user.role === "manager") {
-    query = query.where("managerUid", "==", user.uid);
-  }
 
   const snapshot = await query.limit(100).get();
   const employeeUids = [...new Set(snapshot.docs
@@ -1062,9 +1061,6 @@ async function decideLeaveRequest(
     if (leave.companyId !== user.companyId) {
       throw new HttpsError("permission-denied", "Wniosek należy do innej firmy.");
     }
-    if (user.role === "manager" && leave.managerUid !== user.uid) {
-      throw new HttpsError("permission-denied", "Możesz rozpatrywać wyłącznie wnioski podległych pracowników.");
-    }
     if (leave.status !== "pending") {
       throw new HttpsError("failed-precondition", "Ten wniosek został już rozpatrzony.");
     }
@@ -1084,9 +1080,6 @@ async function decideLeaveRequest(
     }
     if (user.role === "manager" && employeeSnap.data()?.managerUid !== user.uid) {
       throw new HttpsError("permission-denied", "Pracownik nie jest już przypisany do Twojego zespołu.");
-    }
-    if (String(leave.managerUid ?? "") !== String(employeeSnap.data()?.managerUid ?? "")) {
-      throw new HttpsError("failed-precondition", "Przypisanie kierownika zmieniło się. Odśwież listę wniosków.");
     }
 
     if (nextStatus === "approved") {
