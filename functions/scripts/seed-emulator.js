@@ -23,6 +23,7 @@ const password = "TestOnly-2026!";
 const accounts = [
   { key: "admin", email: "admin@leavemanager.test", name: "Testowy Administrator", role: "admin", department: "", managerUid: "" },
   { key: "manager", email: "manager@leavemanager.test", name: "Testowy Kierownik", role: "manager", department: "Produkcja", managerUid: "" },
+  { key: "manager2", email: "manager2@leavemanager.test", name: "Drugi Kierownik Testowy", role: "manager", department: "Produkcja", managerUid: "" },
   { key: "employee1", email: "pracownik1@leavemanager.test", name: "Anna Testowa", role: "employee", department: "Produkcja", managerKey: "manager" },
   { key: "employee2", email: "pracownik2@leavemanager.test", name: "Jan Testowy", role: "employee", department: "Produkcja", managerKey: "manager" },
   { key: "outsider", email: "pracownik-inna-firma@leavemanager.test", name: "Piotr Inna Firma", role: "employee", department: "Administracja", companyId: "other-company" },
