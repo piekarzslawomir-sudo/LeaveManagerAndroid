@@ -58,13 +58,24 @@ fun AdminHomeScreen(email: String, onLogout: () -> Unit) {
     var departmentFilter by remember { mutableStateOf("Wszystkie") }
     var roleFilter by remember { mutableStateOf("all") }
     var activeFilter by remember { mutableStateOf("all") }
+    var directoryLoadGeneration by remember { mutableIntStateOf(0) }
 
     fun loadEmployees(cursor: String? = null) {
-        if (cursor == null) loading = true else loadingMoreEmployees = true
+        // A refresh invalidates any older page request. Its late callback must
+        // never append stale employees or replace the refreshed directory.
+        if (cursor == null) {
+            directoryLoadGeneration++
+            loading = true
+            loadingMoreEmployees = false
+        } else {
+            loadingMoreEmployees = true
+        }
+        val requestGeneration = directoryLoadGeneration
         val payload = mutableMapOf<String, Any>("limit" to 100)
         if (cursor != null) payload["cursor"] = cursor
         functions.getHttpsCallable("getAdminDirectory").call(payload)
             .addOnSuccessListener { result ->
+                if (requestGeneration != directoryLoadGeneration) return@addOnSuccessListener
                 @Suppress("UNCHECKED_CAST")
                 val root = result.getData() as? Map<String, Any?>
                 val raw = root?.get("employees") as? List<Map<String, Any?>>
@@ -112,6 +123,7 @@ fun AdminHomeScreen(email: String, onLogout: () -> Unit) {
                 loadingMoreEmployees = false
             }
             .addOnFailureListener { error ->
+                if (requestGeneration != directoryLoadGeneration) return@addOnFailureListener
                 loading = false
                 loadingMoreEmployees = false
                 message = error.localizedMessage ?: "Nie udało się pobrać pracowników."
