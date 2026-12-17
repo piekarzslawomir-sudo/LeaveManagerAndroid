@@ -2,6 +2,8 @@ package pl.leavemanager.android
 
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
@@ -27,7 +29,8 @@ private data class ManagerLeaveRequest(
     val startDate: String,
     val endDate: String,
     val workingDays: Int,
-    val note: String
+    val note: String,
+    val status: String
 )
 
 private data class TeamAbsence(
@@ -43,6 +46,8 @@ fun ManagerHomeScreen(email: String, isAdmin: Boolean = false, onLogout: () -> U
     var actionInProgress by remember { mutableStateOf<String?>(null) }
     var message by remember { mutableStateOf("") }
     var messageIsError by remember { mutableStateOf(false) }
+    var requestSearch by remember { mutableStateOf("") }
+    var requestStatusFilter by remember { mutableStateOf("all") }
     var calendarMonth by remember { mutableStateOf(YearMonth.now()) }
     var calendarAbsences by remember { mutableStateOf<List<TeamAbsence>>(emptyList()) }
     var calendarLoading by remember { mutableStateOf(true) }
@@ -50,7 +55,7 @@ fun ManagerHomeScreen(email: String, isAdmin: Boolean = false, onLogout: () -> U
 
     fun loadRequests() {
         loading = true
-        functions.getHttpsCallable("getPendingLeaveRequests").call()
+        functions.getHttpsCallable("getManagerLeaveRequests").call(mapOf("status" to "all"))
             .addOnSuccessListener { result ->
                 @Suppress("UNCHECKED_CAST")
                 val root = result.getData() as? Map<String, Any?>
@@ -64,11 +69,12 @@ fun ManagerHomeScreen(email: String, isAdmin: Boolean = false, onLogout: () -> U
                         startDate = item["startDate"] as? String ?: "",
                         endDate = item["endDate"] as? String ?: "",
                         workingDays = (item["workingDays"] as? Number)?.toInt() ?: 0,
-                        note = item["note"] as? String ?: ""
+                        note = item["note"] as? String ?: "",
+                        status = item["status"] as? String ?: "pending"
                     )
                 }
                 loading = false
-                message = if (requests.isEmpty()) "Brak wniosków oczekujących na decyzję." else ""
+                message = ""
                 messageIsError = false
             }
             .addOnFailureListener { error ->
@@ -113,6 +119,7 @@ fun ManagerHomeScreen(email: String, isAdmin: Boolean = false, onLogout: () -> U
                 message = if (approve) "Wniosek został zatwierdzony." else "Wniosek został odrzucony."
                 messageIsError = false
                 loadRequests()
+                loadCalendar()
             }
             .addOnFailureListener { error ->
                 actionInProgress = null
@@ -203,20 +210,47 @@ fun ManagerHomeScreen(email: String, isAdmin: Boolean = false, onLogout: () -> U
             Spacer(Modifier.height(8.dp))
             Text(message, color = if (messageIsError) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary)
         }
+        Text("Filtruj wnioski", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+        OutlinedTextField(
+            value = requestSearch,
+            onValueChange = { requestSearch = it },
+            modifier = Modifier.fillMaxWidth(),
+            label = { Text("Szukaj pracownika lub działu") },
+            singleLine = true
+        )
+        Row(
+            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            listOf("all" to "Wszystkie", "pending" to "Oczekujące", "approved" to "Zatwierdzone", "rejected" to "Odrzucone").forEach { (value, label) ->
+                FilterChip(
+                    selected = requestStatusFilter == value,
+                    onClick = { requestStatusFilter = value },
+                    label = { Text(label) }
+                )
+            }
+        }
+        val visibleRequests = requests.filter { item ->
+            val matchesStatus = requestStatusFilter == "all" || item.status == requestStatusFilter
+            val query = requestSearch.trim().lowercase(Locale("pl"))
+            val matchesSearch = query.isBlank() || item.employeeName.lowercase(Locale("pl")).contains(query) ||
+                item.department.lowercase(Locale("pl")).contains(query)
+            matchesStatus && matchesSearch
+        }
         if (loading) {
             Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
                 CircularProgressIndicator()
             }
-        } else if (requests.isEmpty()) {
+        } else if (visibleRequests.isEmpty()) {
             Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
-                Text("Nie ma obecnie wniosków oczekujących.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text("Brak wniosków dla wybranych filtrów.", color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         } else {
             LazyColumn(
                 modifier = Modifier.weight(1f),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                items(requests, key = { it.id }) { item ->
+                items(visibleRequests, key = { it.id }) { item ->
                     Card(Modifier.fillMaxWidth()) {
                         Column(Modifier.fillMaxWidth().padding(14.dp)) {
                             Text(item.employeeName, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
@@ -226,12 +260,25 @@ fun ManagerHomeScreen(email: String, isAdmin: Boolean = false, onLogout: () -> U
                             Spacer(Modifier.height(8.dp))
                             Text("${item.startDate} – ${item.endDate}", fontWeight = FontWeight.Medium)
                             Text("${item.workingDays} dni roboczych")
+                            Text(
+                                when (item.status) {
+                                    "approved" -> "Zatwierdzony"
+                                    "rejected" -> "Odrzucony"
+                                    else -> "Oczekuje na decyzję"
+                                },
+                                style = MaterialTheme.typography.labelMedium,
+                                color = when (item.status) {
+                                    "approved" -> MaterialTheme.colorScheme.primary
+                                    "rejected" -> MaterialTheme.colorScheme.error
+                                    else -> MaterialTheme.colorScheme.tertiary
+                                }
+                            )
                             if (item.note.isNotBlank()) {
                                 Spacer(Modifier.height(4.dp))
                                 Text("Uwagi: ${item.note}")
                             }
                             Spacer(Modifier.height(12.dp))
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            if (item.status == "pending") Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 Button(
                                     enabled = actionInProgress == null,
                                     modifier = Modifier.weight(1f),
