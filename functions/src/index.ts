@@ -224,6 +224,16 @@ export const submitLeaveRequest = onCall(async (request) => {
       throw new HttpsError("failed-precondition", "Brak wystarczającego dostępnego limitu urlopu.");
     }
 
+    // Serialize submissions for this employee. Firestore transactions do not
+    // provide a predicate lock for an empty query result, so two simultaneous
+    // overlapping submissions could otherwise both pass the overlap check.
+    // Updating the employee document makes concurrent submissions conflict;
+    // the retried transaction then observes the request created by the winner.
+    transaction.update(employeeRef, {
+      leaveRequestRevision: FieldValue.increment(1),
+      updatedAt: FieldValue.serverTimestamp()
+    });
+
     transaction.create(newRequestRef, {
       companyId: user.companyId,
       employeeUid: user.uid,
