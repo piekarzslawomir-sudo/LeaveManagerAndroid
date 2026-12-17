@@ -230,8 +230,7 @@ export const submitLeaveRequest = onCall(async (request) => {
     // Updating the employee document makes concurrent submissions conflict;
     // the retried transaction then observes the request created by the winner.
     transaction.update(employeeRef, {
-      leaveRequestRevision: FieldValue.increment(1),
-      updatedAt: FieldValue.serverTimestamp()
+      leaveRequestRevision: FieldValue.increment(1)
     });
 
     transaction.create(newRequestRef, {
