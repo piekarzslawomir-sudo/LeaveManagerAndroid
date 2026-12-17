@@ -134,17 +134,30 @@ fun LeaveManagerApp() {
         } else {
             signedInRole = null
             roleError = null
-            auth.currentUser?.getIdToken(true)?.addOnSuccessListener { token ->
-                val role = token.claims["role"] as? String
-                if (role in listOf("employee", "manager", "admin")) {
-                    signedInRole = role
-                } else {
-                    roleError = "Konto nie ma jeszcze przypisanej prawidłowej roli. Skontaktuj się z administratorem firmy."
-                }
-            }?.addOnFailureListener { error ->
-                roleError = error.localizedMessage ?: "Nie udało się sprawdzić uprawnień konta."
-            } ?: run {
+            val sessionUser = auth.currentUser
+            if (sessionUser == null || sessionUser.email != signedInEmail) {
                 roleError = "Sesja logowania wygasła. Zaloguj się ponownie."
+            } else {
+                sessionUser.getIdToken(true)?.addOnSuccessListener { token ->
+                    // Firebase Task callbacks can outlive this effect. Never let a
+                    // previous account's token select the role for a newer session.
+                    if (auth.currentUser?.uid == sessionUser.uid &&
+                        auth.currentUser?.email == signedInEmail
+                    ) {
+                        val role = token.claims["role"] as? String
+                        if (role in listOf("employee", "manager", "admin")) {
+                            signedInRole = role
+                        } else {
+                            roleError = "Konto nie ma jeszcze przypisanej prawidłowej roli. Skontaktuj się z administratorem firmy."
+                        }
+                    }
+                }?.addOnFailureListener { error ->
+                    if (auth.currentUser?.uid == sessionUser.uid &&
+                        auth.currentUser?.email == signedInEmail
+                    ) {
+                        roleError = error.localizedMessage ?: "Nie udało się sprawdzić uprawnień konta."
+                    }
+                }
             }
         }
     }
