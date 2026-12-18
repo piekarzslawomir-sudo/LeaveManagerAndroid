@@ -100,13 +100,17 @@ fun LeaveManagerApp() {
 
     fun performLogout() {
         // Logout must never depend indefinitely on FCM/network availability.
+        val sessionUid = auth.currentUser?.uid
         val handler = android.os.Handler(android.os.Looper.getMainLooper())
         val finished = java.util.concurrent.atomic.AtomicBoolean(false)
         lateinit var timeout: Runnable
         val finishLogout = {
             if (finished.compareAndSet(false, true)) {
                 handler.removeCallbacks(timeout)
-                auth.signOut()
+                // Never sign out a different account if this callback outlives its session.
+                if (sessionUid != null && auth.currentUser?.uid == sessionUid) {
+                    auth.signOut()
+                }
                 signedInEmail = null
                 signedInRole = null
                 roleError = null
@@ -117,9 +121,15 @@ fun LeaveManagerApp() {
         timeout = Runnable { finishLogout() }
         handler.postDelayed(timeout, 8_000L)
 
+        if (sessionUid == null) {
+            finishLogout()
+            return
+        }
+
         FirebaseMessaging.getInstance().token
             .addOnSuccessListener { token ->
-                if (token.isBlank() || auth.currentUser == null) {
+                // A delayed token callback must not unregister a newer account's device.
+                if (auth.currentUser?.uid != sessionUid || token.isBlank()) {
                     finishLogout()
                 } else {
                     FirebaseFunctions.getInstance("europe-west1")
