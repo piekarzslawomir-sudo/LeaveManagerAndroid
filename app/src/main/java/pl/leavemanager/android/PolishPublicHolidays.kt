@@ -12,7 +12,7 @@ import java.time.LocalDate
 object PolishPublicHolidays {
     fun forYear(year: Int): Set<LocalDate> {
         val easterSunday = easterSunday(year)
-        return setOf(
+        val holidays = mutableSetOf(
             LocalDate.of(year, 1, 1),       // Nowy Rok
             LocalDate.of(year, 1, 6),       // Trzech Króli
             easterSunday,                   // Wielkanoc
@@ -24,10 +24,12 @@ object PolishPublicHolidays {
             LocalDate.of(year, 8, 15),      // Wniebowzięcie NMP
             LocalDate.of(year, 11, 1),      // Wszystkich Świętych
             LocalDate.of(year, 11, 11),     // Narodowe Święto Niepodległości
-            LocalDate.of(year, 12, 24),     // Wigilia
             LocalDate.of(year, 12, 25),     // Boże Narodzenie
             LocalDate.of(year, 12, 26)      // Drugi dzień Bożego Narodzenia
         )
+        // Wigilia jest ustawowym dniem wolnym od pracy od 2025 roku.
+        if (year >= 2025) holidays.add(LocalDate.of(year, 12, 24))
+        return holidays
     }
 
     // Meeus/Jones/Butcher Gregorian Easter algorithm.
