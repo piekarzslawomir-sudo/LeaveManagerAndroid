@@ -61,7 +61,7 @@ internal object FcmTokenLifecycle {
         val pending = synchronized(lock) {
             pendingRegistrations[uid]?.toList().orEmpty()
         }
-        return Tasks.whenAllComplete(pending).continueWith { Tasks.forResult(null) }
+        return Tasks.whenAllComplete(pending).continueWithTask { Tasks.forResult<Void>(null) }
     }
 
     fun endLogout(uid: String) {
