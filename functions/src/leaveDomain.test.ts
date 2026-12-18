@@ -68,5 +68,6 @@ test("movable Polish holidays remain correct across year boundaries", () => {
   assert.equal(holidays2027.has("2027-05-16"), true); // Pentecost
   assert.equal(holidays2027.has("2027-05-27"), true); // Corpus Christi
   assert.equal(holidays2027.has("2027-12-24"), true); // Christmas Eve
-  assert.equal(polishHolidays(2026).has("2026-12-24"), false);
+  assert.equal(polishHolidays(2026).has("2026-12-24"), true); // Christmas Eve became a public holiday in 2025
+  assert.equal(countWorkingDays(day("2026-12-24"), day("2026-12-24"), new Set()), 0);
 });
