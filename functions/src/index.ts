@@ -199,6 +199,10 @@ export const submitLeaveRequest = onCall(async (request) => {
     .where("companyId", "==", user.companyId)
     .where("employeeUid", "==", user.uid);
   const holidaysQuery = db.collection("holidays").where("companyId", "==", user.companyId);
+  // A company-scoped revision fence makes a concurrent holiday edit invalidate
+  // this transaction's day-count snapshot without serializing all employees.
+  const holidayLockRef = db.collection("companyLocks")
+    .doc(`${encodeURIComponent(user.companyId)}_holidays`);
   const newRequestRef = db.collection("leaveRequests").doc();
   const auditRef = db.collection("auditLogs").doc();
 
@@ -207,7 +211,8 @@ export const submitLeaveRequest = onCall(async (request) => {
       transaction.get(employeeRef),
       transaction.get(balanceRef),
       transaction.get(requestsQuery),
-      transaction.get(holidaysQuery)
+      transaction.get(holidaysQuery),
+      transaction.get(holidayLockRef)
     ]);
 
     if (!employeeSnap.exists || employeeSnap.data()?.companyId !== user.companyId || employeeSnap.data()?.active !== true) {
@@ -1040,18 +1045,28 @@ export const saveCompanyHoliday = onCall(async (request) => {
   if (!name || name.length > 100) throw new HttpsError("invalid-argument", "Nazwa święta jest wymagana (maksymalnie 100 znaków).");
   const id = `${encodeURIComponent(user.companyId)}_${date}`;
   const ref = db.collection("holidays").doc(id);
-  const existing = await ref.get();
-  if (existing.exists && existing.data()?.companyId !== user.companyId) {
-    throw new HttpsError("already-exists", "Nie można użyć identyfikatora święta należącego do innej firmy.");
-  }
-  await ref.set({
-    companyId: user.companyId, date, name,
-    updatedAt: FieldValue.serverTimestamp(),
-    ...(existing.exists ? {} : { createdAt: FieldValue.serverTimestamp() })
-  }, { merge: true });
-  await db.collection("auditLogs").add({
-    companyId: user.companyId, actorUid: user.uid, action: "company_holiday_saved",
-    targetId: id, createdAt: FieldValue.serverTimestamp()
+  const holidayLockRef = db.collection("companyLocks")
+    .doc(`${encodeURIComponent(user.companyId)}_holidays`);
+  const auditRef = db.collection("auditLogs").doc();
+  await db.runTransaction(async (transaction) => {
+    await transaction.get(holidayLockRef);
+    const existing = await transaction.get(ref);
+    if (existing.exists && existing.data()?.companyId !== user.companyId) {
+      throw new HttpsError("already-exists", "Nie można użyć identyfikatora święta należącego do innej firmy.");
+    }
+    transaction.set(holidayLockRef, {
+      revision: FieldValue.increment(1),
+      updatedAt: FieldValue.serverTimestamp()
+    }, { merge: true });
+    transaction.set(ref, {
+      companyId: user.companyId, date, name,
+      updatedAt: FieldValue.serverTimestamp(),
+      ...(existing.exists ? {} : { createdAt: FieldValue.serverTimestamp() })
+    }, { merge: true });
+    transaction.create(auditRef, {
+      companyId: user.companyId, actorUid: user.uid, action: "company_holiday_saved",
+      targetId: id, createdAt: FieldValue.serverTimestamp()
+    });
   });
   return { id, date, name, status: "saved" };
 });
@@ -1063,12 +1078,24 @@ export const deleteCompanyHoliday = onCall(async (request) => {
   const id = typeof data.id === "string" ? data.id.trim() : "";
   if (!id) throw new HttpsError("invalid-argument", "Nieprawidłowy identyfikator święta.");
   const ref = db.collection("holidays").doc(id);
-  const snap = await ref.get();
-  if (!snap.exists || snap.data()?.companyId !== user.companyId) throw new HttpsError("not-found", "Nie znaleziono święta firmowego.");
-  await ref.delete();
-  await db.collection("auditLogs").add({
-    companyId: user.companyId, actorUid: user.uid, action: "company_holiday_deleted",
-    targetId: id, createdAt: FieldValue.serverTimestamp()
+  const holidayLockRef = db.collection("companyLocks")
+    .doc(`${encodeURIComponent(user.companyId)}_holidays`);
+  const auditRef = db.collection("auditLogs").doc();
+  await db.runTransaction(async (transaction) => {
+    await transaction.get(holidayLockRef);
+    const snap = await transaction.get(ref);
+    if (!snap.exists || snap.data()?.companyId !== user.companyId) {
+      throw new HttpsError("not-found", "Nie znaleziono święta firmowego.");
+    }
+    transaction.delete(ref);
+    transaction.set(holidayLockRef, {
+      revision: FieldValue.increment(1),
+      updatedAt: FieldValue.serverTimestamp()
+    }, { merge: true });
+    transaction.create(auditRef, {
+      companyId: user.companyId, actorUid: user.uid, action: "company_holiday_deleted",
+      targetId: id, createdAt: FieldValue.serverTimestamp()
+    });
   });
   return { id, status: "deleted" };
 });
