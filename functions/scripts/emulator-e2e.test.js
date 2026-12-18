@@ -358,6 +358,14 @@ test("Firebase emulator end-to-end employee, manager and admin workflow", async 
     uid: employee2.uid, active: false
   }));
   assert.equal(deactivated.status, "deactivated");
+  // A previously issued ID token must not retain callable or direct Firestore access.
+  const staleInactiveCall = await callFunction("getMyLeaveData", employee2.idToken);
+  assert.equal(staleInactiveCall.status, 403);
+  assert.equal(staleInactiveCall.body.error?.status, "PERMISSION_DENIED");
+  assert.equal(
+    (await firestoreRequest("GET", `employees/${employee2.uid}`, employee2.idToken)).status,
+    403
+  );
   const reactivated = resultOf(await callFunction("setEmployeeActive", adminToken, {
     uid: employee2.uid, active: true
   }));
