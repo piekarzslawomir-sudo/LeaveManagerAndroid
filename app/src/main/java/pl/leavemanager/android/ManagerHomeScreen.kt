@@ -107,6 +107,9 @@ fun ManagerHomeScreen(email: String, isAdmin: Boolean = false, onLogout: () -> U
         calendarLoadGeneration += 1
         val generation = calendarLoadGeneration
         calendarLoading = true
+        // Never show the previous month's absences under a newly selected month
+        // if the next calendar request fails.
+        calendarAbsences = emptyList()
         functions.getHttpsCallable("getTeamLeaveCalendar").call(mapOf("month" to month.toString()))
             .addOnSuccessListener { result ->
                 if (generation != calendarLoadGeneration) return@addOnSuccessListener
