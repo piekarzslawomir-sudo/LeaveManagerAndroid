@@ -100,6 +100,7 @@ fun LeaveManagerApp() {
     fun performLogout() {
         // Logout must never depend indefinitely on FCM/network availability.
         val sessionUid = auth.currentUser?.uid
+        if (sessionUid != null) FcmTokenLifecycle.beginLogout(sessionUid)
         val handler = android.os.Handler(android.os.Looper.getMainLooper())
         val finished = java.util.concurrent.atomic.AtomicBoolean(false)
         lateinit var timeout: Runnable
@@ -112,6 +113,7 @@ fun LeaveManagerApp() {
                 if (sessionUid != null && stillOwnsSession) {
                     auth.signOut()
                 }
+                if (sessionUid != null) FcmTokenLifecycle.endLogout(sessionUid)
                 if (stillOwnsSession) {
                     signedInEmail = null
                     signedInRole = null
@@ -133,15 +135,17 @@ fun LeaveManagerApp() {
             .addOnSuccessListener { token ->
                 // A delayed token callback must not unregister a newer account's device.
                 if (auth.currentUser?.uid != sessionUid || token.isBlank()) {
-                    finishLogout()
+                    FcmTokenLifecycle.awaitPendingRegistrations(sessionUid)
+                        .addOnCompleteListener { finishLogout() }
                 } else {
-                    FirebaseFunctions.getInstance("europe-west1")
-                        .getHttpsCallable("unregisterFcmToken")
-                        .call(mapOf("token" to token))
+                    FcmTokenLifecycle.unregisterAfterPending(sessionUid, token)
                         .addOnCompleteListener { finishLogout() }
                 }
             }
-            .addOnFailureListener { finishLogout() }
+            .addOnFailureListener {
+                FcmTokenLifecycle.awaitPendingRegistrations(sessionUid)
+                    .addOnCompleteListener { finishLogout() }
+            }
     }
 
     val context = LocalContext.current
@@ -164,10 +168,8 @@ fun LeaveManagerApp() {
                     // Token retrieval is asynchronous; do not attach it to a
                     // different account if the user signed out or switched sessions.
                     if (auth.currentUser?.uid == sessionUid) {
-                        FirebaseFunctions.getInstance("europe-west1")
-                            .getHttpsCallable("registerFcmToken")
-                            .call(mapOf("token" to token))
-                            .addOnFailureListener { error ->
+                        FcmTokenLifecycle.register(sessionUid, token)
+                            ?.addOnFailureListener { error ->
                                 android.util.Log.w("LeaveManager", "Nie udało się zarejestrować tokenu powiadomień.", error)
                             }
                     }
