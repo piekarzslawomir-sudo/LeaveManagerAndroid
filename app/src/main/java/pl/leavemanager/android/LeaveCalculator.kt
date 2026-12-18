@@ -8,6 +8,10 @@ import java.time.LocalDate
  * statutory Polish public holidays.
  */
 object LeaveCalculator {
+    /** Leave requests cannot start or end before the current local date. */
+    fun isSelectableLeaveDate(date: LocalDate, today: LocalDate = LocalDate.now()): Boolean =
+        !date.isBefore(today)
+
     fun overlaps(
         firstFrom: LocalDate,
         firstTo: LocalDate,
