@@ -52,13 +52,13 @@ class MainActivity : ComponentActivity() {
     }
 }
 
-private fun authenticationErrorMessage(error: Exception?, registering: Boolean): String {
+internal fun authenticationErrorMessage(error: Exception?, registering: Boolean): String {
     val code = (error as? FirebaseAuthException)?.errorCode
     return when (code) {
         "ERROR_INVALID_EMAIL" -> "Podany adres e-mail jest nieprawidłowy."
         "ERROR_EMAIL_ALREADY_IN_USE" -> "Konto z tym adresem e-mail już istnieje. Zaloguj się."
         "ERROR_WEAK_PASSWORD" -> "Hasło jest zbyt słabe. Użyj co najmniej 6 znaków."
-        "ERROR_USER_NOT_FOUND", "ERROR_WRONG_PASSWORD", "ERROR_INVALID_CREDENTIAL" ->
+        "ERROR_USER_NOT_FOUND", "ERROR_WRONG_PASSWORD", "ERROR_INVALID_CREDENTIAL", "ERROR_INVALID_LOGIN_CREDENTIALS" ->
             "Nieprawidłowy e-mail lub hasło."
         "ERROR_TOO_MANY_REQUESTS" ->
             "Zbyt wiele prób logowania. Odczekaj chwilę i spróbuj ponownie."
