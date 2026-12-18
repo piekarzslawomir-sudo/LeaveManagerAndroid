@@ -56,7 +56,7 @@ async function notifyUser(
 }
 
 export const registerFcmToken = onCall(async (request) => {
-  const user = requireUser(request);
+  const user = await requireUser(request);
   const token = typeof (request.data as Record<string, unknown> | undefined)?.token === "string"
     ? String((request.data as Record<string, unknown>).token).trim()
     : "";
@@ -71,7 +71,7 @@ export const registerFcmToken = onCall(async (request) => {
 });
 
 export const unregisterFcmToken = onCall(async (request) => {
-  const user = requireUser(request);
+  const user = await requireUser(request);
   const token = typeof (request.data as Record<string, unknown> | undefined)?.token === "string"
     ? String((request.data as Record<string, unknown>).token).trim()
     : "";
@@ -88,7 +88,7 @@ type UserContext = {
   role: string;
 };
 
-function requireUser(request: CallableRequest<unknown>): UserContext {
+async function requireUser(request: CallableRequest<unknown>): Promise<UserContext> {
   if (!request.auth) {
     throw new HttpsError("unauthenticated", "Zaloguj się, aby wykonać tę operację.");
   }
@@ -100,6 +100,25 @@ function requireUser(request: CallableRequest<unknown>): UserContext {
   const role = String(request.auth.token.role ?? "");
   if (!companyId || !["employee", "manager", "admin"].includes(role)) {
     throw new HttpsError("permission-denied", "Konto nie ma przypisanej firmy lub roli.");
+  }
+
+  // ID tokens can remain valid after an account is disabled or its claims change.
+  // Check live Auth state and the employee profile before every callable operation.
+  const authUser = await auth.getUser(request.auth.uid);
+  if (authUser.disabled) {
+    throw new HttpsError("permission-denied", "Konto zostało dezaktywowane przez administratora.");
+  }
+  const liveClaims = authUser.customClaims ?? {};
+  if (String(liveClaims.companyId ?? "") !== companyId ||
+      String(liveClaims.role ?? "") !== role) {
+    throw new HttpsError("permission-denied", "Uprawnienia konta uległy zmianie. Zaloguj się ponownie.");
+  }
+  if (role !== "admin") {
+    const employee = await db.collection("employees").doc(request.auth.uid).get();
+    if (!employee.exists || employee.data()?.companyId !== companyId ||
+        employee.data()?.active !== true) {
+      throw new HttpsError("permission-denied", "Konto pracownika jest nieaktywne lub nie ma aktywnego profilu.");
+    }
   }
 
   return { uid: request.auth.uid, companyId, role };
@@ -130,7 +149,7 @@ function warsawToday(): string {
 }
 
 export const submitLeaveRequest = onCall(async (request) => {
-  const user = requireUser(request);
+  const user = await requireUser(request);
   if (user.role !== "employee" && user.role !== "manager") {
     throw new HttpsError("permission-denied", "Wniosek może złożyć konto pracownika.");
   }
@@ -265,7 +284,7 @@ export const submitLeaveRequest = onCall(async (request) => {
 });
 
 export const getMyLeaveData = onCall(async (request) => {
-  const user = requireUser(request);
+  const user = await requireUser(request);
   const employeeRef = db.collection("employees").doc(user.uid);
   const balanceRef = db.collection("leaveBalances").doc(user.uid);
   const data = (request.data ?? {}) as Record<string, unknown>;
@@ -347,7 +366,7 @@ export const getMyLeaveData = onCall(async (request) => {
 });
 
 export const getPendingLeaveRequests = onCall(async (request) => {
-  const user = requireUser(request);
+  const user = await requireUser(request);
   if (user.role !== "manager" && user.role !== "admin") {
     throw new HttpsError("permission-denied", "Lista oczekujących wniosków jest dostępna dla kierownika lub administratora.");
   }
@@ -400,7 +419,7 @@ export const getPendingLeaveRequests = onCall(async (request) => {
 });
 
 export const getManagerLeaveRequests = onCall(async (request) => {
-  const user = requireUser(request);
+  const user = await requireUser(request);
   if (user.role !== "manager" && user.role !== "admin") {
     throw new HttpsError("permission-denied", "Lista wniosków jest dostępna dla kierownika lub administratora.");
   }
@@ -521,7 +540,7 @@ export const getManagerLeaveRequests = onCall(async (request) => {
 });
 
 export const getTeamLeaveCalendar = onCall(async (request) => {
-  const user = requireUser(request);
+  const user = await requireUser(request);
   if (user.role !== "manager" && user.role !== "admin") {
     throw new HttpsError("permission-denied", "Kalendarz nieobecności jest dostępny dla kierownika lub administratora.");
   }
@@ -591,7 +610,7 @@ export const getTeamLeaveCalendar = onCall(async (request) => {
 });
 
 export const getAdminDirectory = onCall(async (request) => {
-  const user = requireUser(request);
+  const user = await requireUser(request);
   if (user.role !== "admin") {
     throw new HttpsError("permission-denied", "Tylko administrator może zarządzać pracownikami.");
   }
@@ -692,7 +711,7 @@ export const getAdminDirectory = onCall(async (request) => {
 });
 
 export const saveEmployeeProfile = onCall(async (request) => {
-  const user = requireUser(request);
+  const user = await requireUser(request);
   if (user.role !== "admin") {
     throw new HttpsError("permission-denied", "Tylko administrator może edytować profile pracowników.");
   }
@@ -833,7 +852,7 @@ export const saveEmployeeProfile = onCall(async (request) => {
 
 
 export const saveDepartment = onCall(async (request) => {
-  const user = requireUser(request);
+  const user = await requireUser(request);
   if (user.role !== "admin") throw new HttpsError("permission-denied", "Tylko administrator może zarządzać działami.");
   const data = (request.data ?? {}) as Record<string, unknown>;
   const name = typeof data.name === "string" ? data.name.trim() : "";
@@ -876,7 +895,7 @@ export const saveDepartment = onCall(async (request) => {
 });
 
 export const deleteDepartment = onCall(async (request) => {
-  const user = requireUser(request);
+  const user = await requireUser(request);
   if (user.role !== "admin") throw new HttpsError("permission-denied", "Tylko administrator może zarządzać działami.");
   const data = (request.data ?? {}) as Record<string, unknown>;
   const id = typeof data.id === "string" ? data.id.trim() : "";
@@ -897,7 +916,7 @@ export const deleteDepartment = onCall(async (request) => {
 });
 
 export const saveCompanyHoliday = onCall(async (request) => {
-  const user = requireUser(request);
+  const user = await requireUser(request);
   if (user.role !== "admin") throw new HttpsError("permission-denied", "Tylko administrator może zarządzać świętami firmowymi.");
   const data = (request.data ?? {}) as Record<string, unknown>;
   const date = typeof data.date === "string" ? data.date.trim() : "";
@@ -923,7 +942,7 @@ export const saveCompanyHoliday = onCall(async (request) => {
 });
 
 export const deleteCompanyHoliday = onCall(async (request) => {
-  const user = requireUser(request);
+  const user = await requireUser(request);
   if (user.role !== "admin") throw new HttpsError("permission-denied", "Tylko administrator może zarządzać świętami firmowymi.");
   const data = (request.data ?? {}) as Record<string, unknown>;
   const id = typeof data.id === "string" ? data.id.trim() : "";
@@ -940,7 +959,7 @@ export const deleteCompanyHoliday = onCall(async (request) => {
 });
 
 export const setEmployeeActive = onCall(async (request) => {
-  const user = requireUser(request);
+  const user = await requireUser(request);
   if (user.role !== "admin") {
     throw new HttpsError("permission-denied", "Tylko administrator może aktywować lub dezaktywować konta.");
   }
@@ -1038,7 +1057,7 @@ async function decideLeaveRequest(
   request: CallableRequest<unknown>,
   nextStatus: "approved" | "rejected"
 ) {
-  const user = requireUser(request);
+  const user = await requireUser(request);
   if (user.role !== "manager" && user.role !== "admin") {
     throw new HttpsError("permission-denied", "Tylko kierownik lub administrator może rozpatrywać wnioski.");
   }
