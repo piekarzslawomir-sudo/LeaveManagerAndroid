@@ -401,6 +401,19 @@ test("Firebase emulator end-to-end employee, manager and admin workflow", async 
     startDate: "2027-05-10", endDate: "2027-05-11", note: "Wniosek oczekujący przy zmianie kierownika"
   }));
   assert.equal(reassignmentPending.status, "pending");
+  // The annual limit must cover both already-used days and all pending requests.
+  // Lowering it below that reservation would leave a request impossible to approve.
+  const limitBelowPending = await callFunction("saveEmployeeProfile", adminToken, {
+    uid: employee.uid, displayName: "Anna Testowa", department: "Produkcja",
+    managerUid: manager.uid, role: "employee", annualLimit: 3
+  });
+  assert.equal(limitBelowPending.status, 400);
+  assert.equal(limitBelowPending.body.error?.status, "FAILED_PRECONDITION");
+  const employeeAfterBlockedLimit = resultOf(await callFunction("getMyLeaveData", employeeToken));
+  assert.equal(employeeAfterBlockedLimit.balance.annualLimit, 26);
+  assert.equal(employeeAfterBlockedLimit.balance.availableDays, 24);
+  assert.equal(employeeAfterBlockedLimit.balance.usedDays, 2);
+
   // Deactivation must not strand an unresolved request; Auth disabled state
   // is rolled back when the Firestore precondition rejects the operation.
   const blockedPendingDeactivation = await callFunction("setEmployeeActive", adminToken, {
