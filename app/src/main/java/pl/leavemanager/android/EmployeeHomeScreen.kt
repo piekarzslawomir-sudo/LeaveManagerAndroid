@@ -343,8 +343,17 @@ private fun LeaveDatePickerDialog(
     onDismiss: () -> Unit,
     onDateSelected: (LocalDate) -> Unit
 ) {
+    val today = remember { LocalDate.now() }
     val pickerState = rememberDatePickerState(
-        initialSelectedDateMillis = initialDate.atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli()
+        initialSelectedDateMillis = initialDate.atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli(),
+        selectableDates = object : SelectableDates {
+            override fun isSelectableDate(utcTimeMillis: Long): Boolean {
+                val date = Instant.ofEpochMilli(utcTimeMillis).atZone(ZoneOffset.UTC).toLocalDate()
+                return LeaveCalculator.isSelectableLeaveDate(date, today)
+            }
+
+            override fun isSelectableYear(year: Int): Boolean = year >= today.year
+        }
     )
     DatePickerDialog(
         onDismissRequest = onDismiss,
