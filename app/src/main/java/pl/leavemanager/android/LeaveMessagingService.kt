@@ -21,10 +21,8 @@ class LeaveMessagingService : FirebaseMessagingService() {
         val auth = com.google.firebase.auth.FirebaseAuth.getInstance()
         val sessionUid = auth.currentUser?.uid ?: return
         if (auth.currentUser?.uid != sessionUid) return
-        com.google.firebase.functions.FirebaseFunctions.getInstance("europe-west1")
-            .getHttpsCallable("registerFcmToken")
-            .call(mapOf("token" to token))
-            .addOnFailureListener { error ->
+        FcmTokenLifecycle.register(sessionUid, token)
+            ?.addOnFailureListener { error ->
                 android.util.Log.w("LeaveManager", "Nie udało się zarejestrować odświeżonego tokenu FCM.", error)
             }
     }
