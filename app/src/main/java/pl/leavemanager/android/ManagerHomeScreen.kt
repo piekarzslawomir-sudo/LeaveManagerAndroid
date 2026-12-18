@@ -65,6 +65,7 @@ fun ManagerHomeScreen(email: String, isAdmin: Boolean = false, onLogout: () -> U
         if (cursor == null) {
             requestError = null
             loading = true
+            loadingMore = false
             nextCursor = null
             // A status-filter refresh must not leave requests from the previous
             // filter visible if the new request fails.
