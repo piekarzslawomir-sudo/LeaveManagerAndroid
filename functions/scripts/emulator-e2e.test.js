@@ -79,8 +79,14 @@ test("Firebase emulator end-to-end employee, manager and admin workflow", async 
   const deviceTokenForTest = "local-emulator-device-token-1234567890";
   const tokenRegistration = resultOf(await callFunction("registerFcmToken", employeeToken, { token: deviceTokenForTest }));
   assert.equal(tokenRegistration.status, "registered");
+  const repeatedTokenRegistration = resultOf(await callFunction("registerFcmToken", employeeToken, { token: deviceTokenForTest }));
+  assert.equal(repeatedTokenRegistration.status, "registered",
+    "Registering the same device token more than once must be idempotent");
   const tokenRemoval = resultOf(await callFunction("unregisterFcmToken", employeeToken, { token: deviceTokenForTest }));
   assert.equal(tokenRemoval.status, "unregistered");
+  const repeatedTokenRemoval = resultOf(await callFunction("unregisterFcmToken", employeeToken, { token: deviceTokenForTest }));
+  assert.equal(repeatedTokenRemoval.status, "unregistered",
+    "Unregistering an already-removed device token must be idempotent");
   const shortDeviceToken = await callFunction("registerFcmToken", employeeToken, { token: "too-short" });
   assert.equal(shortDeviceToken.status, 400);
   assert.equal(shortDeviceToken.body.error?.status, "INVALID_ARGUMENT");
