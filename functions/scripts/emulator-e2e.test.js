@@ -238,6 +238,27 @@ test("Firebase emulator end-to-end employee, manager and admin workflow", async 
   const managerQueueAfter = resultOf(await callFunction("getPendingLeaveRequests", managerToken));
   assert.ok(managerQueueAfter.requests.some((item) => item.id === submitted.requestId));
 
+  // Pending queue pagination must expose every request in a stable order.
+  const pendingQueueFirstPage = resultOf(await callFunction("getPendingLeaveRequests", managerToken, { limit: 1 }));
+  assert.equal(pendingQueueFirstPage.requests.length, 1);
+  assert.equal(pendingQueueFirstPage.hasMore, true);
+  assert.ok(pendingQueueFirstPage.nextCursor);
+  const pendingQueueSecondPage = resultOf(await callFunction("getPendingLeaveRequests", managerToken, {
+    limit: 1, cursor: pendingQueueFirstPage.nextCursor
+  }));
+  assert.equal(pendingQueueSecondPage.requests.length, 1);
+  assert.notEqual(pendingQueueFirstPage.requests[0].id, pendingQueueSecondPage.requests[0].id);
+  assert.equal(pendingQueueSecondPage.hasMore, false);
+  assert.equal(pendingQueueSecondPage.nextCursor, null);
+  const invalidPendingQueueCursor = await callFunction("getPendingLeaveRequests", managerToken, {
+    cursor: "does-not-exist"
+  });
+  assert.equal(invalidPendingQueueCursor.status, 400);
+  assert.equal(invalidPendingQueueCursor.body.error?.status, "INVALID_ARGUMENT");
+  const invalidPendingQueueLimit = await callFunction("getPendingLeaveRequests", managerToken, { limit: 101 });
+  assert.equal(invalidPendingQueueLimit.status, 400);
+  assert.equal(invalidPendingQueueLimit.body.error?.status, "INVALID_ARGUMENT");
+
   const approved = resultOf(await callFunction("approveLeaveRequest", managerToken, {
     requestId: submitted.requestId
   }));
