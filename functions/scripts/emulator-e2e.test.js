@@ -508,8 +508,19 @@ test("Firebase emulator end-to-end employee, manager and admin workflow", async 
     decisionRaceRequest.requestId
   ].includes(formerManagerVisiblePage.requests[0].id),
   "The former manager page should contain a visible historical request from the still-assigned employee");
-  assert.equal(formerManagerVisiblePage.hasMore, false);
-  assert.equal(formerManagerVisiblePage.nextCursor, null);
+  assert.equal(formerManagerVisiblePage.hasMore, true);
+  assert.ok(formerManagerVisiblePage.nextCursor);
+  const formerManagerVisibleSecondPage = resultOf(await callFunction("getManagerLeaveRequests", managerToken, {
+    status: "all", limit: 1, cursor: formerManagerVisiblePage.nextCursor
+  }));
+  assert.equal(formerManagerVisibleSecondPage.requests.length, 1);
+  assert.ok([
+    concurrentWinner.body.result.requestId,
+    decisionRaceRequest.requestId
+  ].includes(formerManagerVisibleSecondPage.requests[0].id));
+  assert.notEqual(formerManagerVisibleSecondPage.requests[0].id, formerManagerVisiblePage.requests[0].id);
+  assert.equal(formerManagerVisibleSecondPage.hasMore, false);
+  assert.equal(formerManagerVisibleSecondPage.nextCursor, null);
 
   // Moving the last report away must serialize with manager deactivation.
   // Once the manager is inactive, assigning a new report to that manager is rejected.
