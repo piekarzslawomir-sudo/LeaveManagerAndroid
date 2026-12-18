@@ -822,6 +822,39 @@ export const saveEmployeeProfile = onCall(async (request) => {
         throw new HttpsError("failed-precondition", "Nie można odebrać roli kierownika, dopóki przypisani pracownicy nie mają innego kierownika.");
       }
 
+      // Read the manager profile inside this transaction. Assignment changes
+      // also increment a revision on both affected manager documents, making
+      // them conflict with a concurrent manager deactivation transaction.
+      // This prevents a report from being assigned to a manager whose account
+      // is being disabled at the same time.
+      const assignmentChanged = !employeeSnap.exists || previousManagerUid !== managerUid;
+      const managerUidsToLock = assignmentChanged
+        ? [...new Set([previousManagerUid, role === "employee" ? managerUid : ""].filter((value) => value.length > 0))]
+        : [];
+      const managerSnapshots = await Promise.all(managerUidsToLock.map((managerId) =>
+        transaction.get(db.collection("employees").doc(managerId))
+      ));
+      const managerByUid = new Map(managerSnapshots.map((snapshot) => [snapshot.id, snapshot]));
+      if (role === "employee") {
+        const newManager = managerByUid.get(managerUid) ??
+          await transaction.get(db.collection("employees").doc(managerUid));
+        if (!newManager.exists || newManager.data()?.companyId !== user.companyId ||
+            newManager.data()?.active !== true || newManager.data()?.role !== "manager") {
+          throw new HttpsError("failed-precondition", "Wybrany kierownik nie jest aktywny w tej firmie.");
+        }
+      }
+      if (assignmentChanged) {
+        for (const managerSnapshot of managerSnapshots) {
+          if (managerSnapshot.exists && managerSnapshot.data()?.companyId === user.companyId &&
+              managerSnapshot.data()?.role === "manager") {
+            transaction.update(managerSnapshot.ref, {
+              teamAssignmentRevision: FieldValue.increment(1),
+              updatedAt: FieldValue.serverTimestamp()
+            });
+          }
+        }
+      }
+
       const previousUsedDays = balanceSnap.exists &&
         balanceSnap.data()?.companyId === user.companyId
         ? Number(balanceSnap.data()?.usedDays ?? 0)
