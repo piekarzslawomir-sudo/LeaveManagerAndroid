@@ -815,6 +815,23 @@ export const saveEmployeeProfile = onCall(async (request) => {
         throw new HttpsError("permission-denied", "Profil należy do innej firmy.");
       }
       const previousManagerUid = String(employeeSnap.data()?.managerUid ?? "");
+      const previousDepartment = String(employeeSnap.data()?.department ?? "");
+      const departmentChanged = !employeeSnap.exists || previousDepartment !== department;
+      const departmentLockRef = db.collection("companyLocks")
+        .doc(`${encodeURIComponent(user.companyId)}_departments`);
+      if (departmentChanged) {
+        await transaction.get(departmentLockRef);
+        if (department) {
+          const departmentQuery = await transaction.get(db.collection("departments")
+            .where("companyId", "==", user.companyId)
+            .where("name", "==", department)
+            .where("active", "==", true)
+            .limit(1));
+          if (departmentQuery.empty) {
+            throw new HttpsError("failed-precondition", "Wybrany dział nie istnieje lub jest nieaktywny.");
+          }
+        }
+      }
       if (employeeSnap.exists && previousManagerUid !== managerUid && !pendingRequestsSnap.empty) {
         throw new HttpsError("failed-precondition", "Nie można zmienić kierownika pracownika, który ma oczekujący wniosek urlopowy. Najpierw rozpatrz wniosek.");
       }
@@ -876,6 +893,13 @@ export const saveEmployeeProfile = onCall(async (request) => {
         );
       }
 
+      if (departmentChanged) {
+        transaction.set(departmentLockRef, {
+          revision: FieldValue.increment(1),
+          updatedAt: FieldValue.serverTimestamp()
+        }, { merge: true });
+      }
+
       transaction.set(employeeRef, {
         companyId: user.companyId,
         displayName,
@@ -922,37 +946,49 @@ export const saveDepartment = onCall(async (request) => {
   const id = typeof data.id === "string" ? data.id.trim() : "";
   if (!name || name.length > 80) throw new HttpsError("invalid-argument", "Nazwa działu jest wymagana (maksymalnie 80 znaków).");
 
-  const departments = await db.collection("departments").where("companyId", "==", user.companyId).get();
-  const duplicate = departments.docs.find((doc) =>
-    doc.id !== id && String(doc.data().name ?? "").toLocaleLowerCase("pl") === name.toLocaleLowerCase("pl")
-  );
-  if (duplicate) throw new HttpsError("already-exists", "Dział o takiej nazwie już istnieje.");
-
   const departmentRef = id ? db.collection("departments").doc(id) : db.collection("departments").doc();
-  if (id) {
-    const current = await departmentRef.get();
-    if (!current.exists || current.data()?.companyId !== user.companyId) {
+  const departmentLockRef = db.collection("companyLocks")
+    .doc(`${encodeURIComponent(user.companyId)}_departments`);
+  const auditRef = db.collection("auditLogs").doc();
+  await db.runTransaction(async (transaction) => {
+    await transaction.get(departmentLockRef);
+    const [departments, current] = await Promise.all([
+      transaction.get(db.collection("departments").where("companyId", "==", user.companyId)),
+      id ? transaction.get(departmentRef) : Promise.resolve(null)
+    ]);
+    if (id && (!current?.exists || current.data()?.companyId !== user.companyId)) {
       throw new HttpsError("not-found", "Nie znaleziono działu w tej firmie.");
     }
-    const previousName = String(current.data()?.name ?? "");
-    if (previousName !== name) {
-      const assignedEmployees = await db.collection("employees")
-        .where("companyId", "==", user.companyId)
-        .where("department", "==", previousName)
-        .limit(1).get();
-      if (!assignedEmployees.empty) {
-        throw new HttpsError("failed-precondition", "Nie można zmienić nazwy działu przypisanego do pracowników. Najpierw zmień dział w ich profilach.");
+    const duplicate = departments.docs.find((doc) =>
+      doc.id !== id && String(doc.data().name ?? "").toLocaleLowerCase("pl") === name.toLocaleLowerCase("pl")
+    );
+    if (duplicate) throw new HttpsError("already-exists", "Dział o takiej nazwie już istnieje.");
+
+    if (current?.exists) {
+      const previousName = String(current.data()?.name ?? "");
+      if (previousName !== name) {
+        const assignedEmployees = await transaction.get(db.collection("employees")
+          .where("companyId", "==", user.companyId)
+          .where("department", "==", previousName)
+          .limit(1));
+        if (!assignedEmployees.empty) {
+          throw new HttpsError("failed-precondition", "Nie można zmienić nazwy działu przypisanego do pracowników. Najpierw zmień dział w ich profilach.");
+        }
       }
     }
-  }
-  await departmentRef.set({
-    companyId: user.companyId, name, active: true,
-    updatedAt: FieldValue.serverTimestamp(),
-    ...(id ? {} : { createdAt: FieldValue.serverTimestamp() })
-  }, { merge: true });
-  await db.collection("auditLogs").add({
-    companyId: user.companyId, actorUid: user.uid, action: "department_saved",
-    targetId: departmentRef.id, createdAt: FieldValue.serverTimestamp()
+    transaction.set(departmentLockRef, {
+      revision: FieldValue.increment(1),
+      updatedAt: FieldValue.serverTimestamp()
+    }, { merge: true });
+    transaction.set(departmentRef, {
+      companyId: user.companyId, name, active: true,
+      updatedAt: FieldValue.serverTimestamp(),
+      ...(id ? {} : { createdAt: FieldValue.serverTimestamp() })
+    }, { merge: true });
+    transaction.create(auditRef, {
+      companyId: user.companyId, actorUid: user.uid, action: "department_saved",
+      targetId: departmentRef.id, createdAt: FieldValue.serverTimestamp()
+    });
   });
   return { id: departmentRef.id, name, status: "saved" };
 });
@@ -964,16 +1000,32 @@ export const deleteDepartment = onCall(async (request) => {
   const id = typeof data.id === "string" ? data.id.trim() : "";
   if (!id) throw new HttpsError("invalid-argument", "Nieprawidłowy identyfikator działu.");
   const ref = db.collection("departments").doc(id);
-  const snap = await ref.get();
-  if (!snap.exists || snap.data()?.companyId !== user.companyId) throw new HttpsError("not-found", "Nie znaleziono działu.");
-  const name = String(snap.data()?.name ?? "");
-  const employees = await db.collection("employees").where("companyId", "==", user.companyId)
-    .where("department", "==", name).limit(1).get();
-  if (!employees.empty) throw new HttpsError("failed-precondition", "Nie można usunąć działu przypisanego do pracowników. Najpierw zmień ich dział.");
-  await ref.delete();
-  await db.collection("auditLogs").add({
-    companyId: user.companyId, actorUid: user.uid, action: "department_deleted",
-    targetId: id, createdAt: FieldValue.serverTimestamp()
+  const departmentLockRef = db.collection("companyLocks")
+    .doc(`${encodeURIComponent(user.companyId)}_departments`);
+  const auditRef = db.collection("auditLogs").doc();
+  await db.runTransaction(async (transaction) => {
+    await transaction.get(departmentLockRef);
+    const snap = await transaction.get(ref);
+    if (!snap.exists || snap.data()?.companyId !== user.companyId) {
+      throw new HttpsError("not-found", "Nie znaleziono działu.");
+    }
+    const name = String(snap.data()?.name ?? "");
+    const employees = await transaction.get(db.collection("employees")
+      .where("companyId", "==", user.companyId)
+      .where("department", "==", name)
+      .limit(1));
+    if (!employees.empty) {
+      throw new HttpsError("failed-precondition", "Nie można usunąć działu przypisanego do pracowników. Najpierw zmień ich dział.");
+    }
+    transaction.delete(ref);
+    transaction.set(departmentLockRef, {
+      revision: FieldValue.increment(1),
+      updatedAt: FieldValue.serverTimestamp()
+    }, { merge: true });
+    transaction.create(auditRef, {
+      companyId: user.companyId, actorUid: user.uid, action: "department_deleted",
+      targetId: id, createdAt: FieldValue.serverTimestamp()
+    });
   });
   return { id, status: "deleted" };
 });
