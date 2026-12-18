@@ -339,6 +339,25 @@ test("Firebase emulator end-to-end employee, manager and admin workflow", async 
   const duplicateDepartment = await callFunction("saveDepartment", adminToken, { name: "dział testowy" });
   assert.equal(duplicateDepartment.status, 409);
   assert.equal(duplicateDepartment.body.error?.status, "ALREADY_EXISTS");
+  const employeeAssignedToDepartment = resultOf(await callFunction("saveEmployeeProfile", adminToken, {
+    uid: employee2.uid, displayName: "Jan Testowy", department: "Dział testowy",
+    managerUid: manager.uid, role: "employee", annualLimit: 26
+  }));
+  assert.equal(employeeAssignedToDepartment.status, "saved");
+  const blockedDepartmentDelete = await callFunction("deleteDepartment", adminToken, { id: savedDepartment.id });
+  assert.equal(blockedDepartmentDelete.status, 400);
+  assert.equal(blockedDepartmentDelete.body.error?.status, "FAILED_PRECONDITION");
+  const missingDepartmentAssignment = await callFunction("saveEmployeeProfile", adminToken, {
+    uid: employee2.uid, displayName: "Jan Testowy", department: "Nieistniejący dział",
+    managerUid: manager.uid, role: "employee", annualLimit: 26
+  });
+  assert.equal(missingDepartmentAssignment.status, 400);
+  assert.equal(missingDepartmentAssignment.body.error?.status, "FAILED_PRECONDITION");
+  const employeeReturnedToProduction = resultOf(await callFunction("saveEmployeeProfile", adminToken, {
+    uid: employee2.uid, displayName: "Jan Testowy", department: "Produkcja",
+    managerUid: manager.uid, role: "employee", annualLimit: 26
+  }));
+  assert.equal(employeeReturnedToProduction.status, "saved");
   const deletedDepartment = resultOf(await callFunction("deleteDepartment", adminToken, { id: savedDepartment.id }));
   assert.equal(deletedDepartment.status, "deleted");
 
