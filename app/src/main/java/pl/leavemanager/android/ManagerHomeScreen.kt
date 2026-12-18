@@ -265,6 +265,16 @@ fun ManagerHomeScreen(email: String, isAdmin: Boolean = false, onLogout: () -> U
             }
         }
         Text("Załadowano: ${requests.size} wniosków", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        if (requestError != null) {
+            Text("Nie udało się pobrać wniosków: ${requestError.orEmpty()}", color = MaterialTheme.colorScheme.error)
+            OutlinedButton(
+                onClick = {
+                    val cursor = nextCursor
+                    if (cursor == null) loadRequests(requestStatusFilter) else loadRequests(requestStatusFilter, cursor)
+                },
+                enabled = !loading && !loadingMore
+            ) { Text("Ponów pobieranie") }
+        }
         val visibleRequests = requests.filter { item ->
             val query = requestSearch.trim().lowercase(Locale("pl"))
             query.isBlank() || item.employeeName.lowercase(Locale("pl")).contains(query) ||
@@ -278,10 +288,7 @@ fun ManagerHomeScreen(email: String, isAdmin: Boolean = false, onLogout: () -> U
             Column(Modifier.fillMaxWidth().weight(1f), horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.Center) {
                 if (requestError != null) {
-                    Text("Nie udało się pobrać wniosków: ${requestError.orEmpty()}", color = MaterialTheme.colorScheme.error)
-                    OutlinedButton(onClick = { loadRequests(requestStatusFilter) }, enabled = !loading && !loadingMore) {
-                        Text("Spróbuj ponownie")
-                    }
+                    Text("Nie można wyświetlić wyników z powodu błędu pobierania.", color = MaterialTheme.colorScheme.onSurfaceVariant)
                 } else {
                     Text("Brak wniosków dla wybranych filtrów.", color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
