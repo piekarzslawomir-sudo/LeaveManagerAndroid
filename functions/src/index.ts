@@ -808,8 +808,7 @@ export const saveEmployeeProfile = onCall(async (request) => {
         transaction.get(db.collection("leaveRequests")
           .where("companyId", "==", user.companyId)
           .where("employeeUid", "==", uid)
-          .where("status", "==", "pending")
-          .limit(1))
+          .where("status", "==", "pending"))
       ]);
 
       if (employeeSnap.exists && employeeSnap.data()?.companyId !== user.companyId) {
@@ -829,6 +828,19 @@ export const saveEmployeeProfile = onCall(async (request) => {
         : 0;
       if (!Number.isFinite(previousUsedDays) || previousUsedDays < 0 || previousUsedDays > annualLimit) {
         throw new HttpsError("failed-precondition", "Nowy limit jest niższy niż liczba wykorzystanych dni urlopu.");
+      }
+      const pendingDays = pendingRequestsSnap.docs.reduce((total, doc) => {
+        const days = Number(doc.data().workingDays);
+        if (!Number.isInteger(days) || days <= 0) {
+          throw new HttpsError("data-loss", "Oczekujący wniosek zawiera nieprawidłową liczbę dni.");
+        }
+        return total + days;
+      }, 0);
+      if (annualLimit < previousUsedDays + pendingDays) {
+        throw new HttpsError(
+          "failed-precondition",
+          "Nowy limit musi pokrywać wykorzystane dni urlopu oraz dni we wszystkich oczekujących wnioskach."
+        );
       }
 
       transaction.set(employeeRef, {
