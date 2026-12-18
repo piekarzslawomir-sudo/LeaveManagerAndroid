@@ -370,7 +370,11 @@ test("Firebase emulator end-to-end employee, manager and admin workflow", async 
   assert.ok(adminDirectory.auditLogs.some((item) => item.targetId === submitted.requestId));
   const matchingAudit = adminDirectory.auditLogs.find((item) => item.targetId === submitted.requestId);
   assert.ok(matchingAudit?.id, "Admin audit entry should expose its document ID");
-  assert.equal((await firestoreRequest("GET", `auditLogs/${matchingAudit.id}`, adminToken)).status, 200);
+  // Admin data is served through callable Cloud Functions only. Even an admin
+  // ID token cannot read business records directly from Firestore.
+  assert.equal((await firestoreRequest("GET", `auditLogs/${matchingAudit.id}`, adminToken)).status, 403);
+  assert.equal((await firestoreRequest("GET", `employees/${employee.uid}`, adminToken)).status, 403);
+  assert.equal((await firestoreRequest("GET", `leaveRequests/${submitted.requestId}`, adminToken)).status, 403);
   assert.equal((await firestoreRequest("GET", `auditLogs/${matchingAudit.id}`, managerToken)).status, 403);
 
   // Administrative operations are role-gated and remain within the company.
