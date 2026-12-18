@@ -394,6 +394,17 @@ export const getPendingLeaveRequests = onCall(async (request) => {
     throw new HttpsError("permission-denied", "Lista oczekujących wniosków jest dostępna dla kierownika lub administratora.");
   }
 
+  const data = (request.data ?? {}) as Record<string, unknown>;
+  const pageSize = data.limit === undefined ? 50 : Number(data.limit);
+  if (!Number.isInteger(pageSize) || pageSize < 1 || pageSize > 100) {
+    throw new HttpsError("invalid-argument", "Limit strony musi być liczbą całkowitą od 1 do 100.");
+  }
+  const cursorId = data.cursor;
+  if (cursorId !== undefined && cursorId !== null &&
+      (typeof cursorId !== "string" || !cursorId || cursorId.length > 1500)) {
+    throw new HttpsError("invalid-argument", "Nieprawidłowy kursor stronicowania.");
+  }
+
   let query = db.collection("leaveRequests")
     .where("companyId", "==", user.companyId)
     .where("status", "==", "pending");
@@ -401,8 +412,24 @@ export const getPendingLeaveRequests = onCall(async (request) => {
     query = query.where("managerUid", "==", user.uid);
   }
 
-  const snapshot = await query.limit(100).get();
-  const employeeUids = [...new Set(snapshot.docs
+  let orderedQuery = query
+    .orderBy("createdAt", "desc")
+    .orderBy(FieldPath.documentId(), "desc");
+  if (typeof cursorId === "string") {
+    const cursorSnapshot = await db.collection("leaveRequests").doc(cursorId).get();
+    const cursorData = cursorSnapshot.data();
+    if (!cursorSnapshot.exists || cursorData?.companyId !== user.companyId ||
+        cursorData?.status !== "pending" ||
+        (user.role === "manager" && cursorData?.managerUid !== user.uid)) {
+      throw new HttpsError("invalid-argument", "Kursor nie należy do oczekujących wniosków tego zakresu.");
+    }
+    orderedQuery = orderedQuery.startAfter(cursorSnapshot);
+  }
+
+  const snapshot = await orderedQuery.limit(pageSize + 1).get();
+  const hasMore = snapshot.docs.length > pageSize;
+  const pageDocs = snapshot.docs.slice(0, pageSize);
+  const employeeUids = [...new Set(pageDocs
     .map((doc) => String(doc.data().employeeUid ?? ""))
     .filter((uid) => uid.length > 0))];
   const employeeRefs = employeeUids.map((uid) => db.collection("employees").doc(uid));
@@ -414,15 +441,15 @@ export const getPendingLeaveRequests = onCall(async (request) => {
       : undefined
   ]));
 
-  const requests = snapshot.docs.map((doc) => {
+  const requests = pageDocs.flatMap((doc) => {
     const item = doc.data();
     const employeeUid = String(item.employeeUid ?? "");
     const employee = employeeByUid.get(employeeUid);
     // Keep manager authorization tied to the employee's current assignment,
     // not only the managerUid copied into the leave request.
-    if (user.role === "manager" && employee?.managerUid !== user.uid) return null;
+    if (user.role === "manager" && employee?.managerUid !== user.uid) return [];
 
-    return {
+    return [{
       id: doc.id,
       employeeUid,
       employeeName: employee?.displayName ?? "Pracownik",
@@ -434,11 +461,13 @@ export const getPendingLeaveRequests = onCall(async (request) => {
       createdAt: item.createdAt && typeof item.createdAt.toMillis === "function"
         ? item.createdAt.toMillis()
         : null
-    };
-  }).filter((item): item is NonNullable<typeof item> => item !== null);
-
-  requests.sort((a, b) => String(a.startDate).localeCompare(String(b.startDate)));
-  return { requests };
+    }];
+  });
+  return {
+    requests,
+    nextCursor: hasMore ? pageDocs[pageDocs.length - 1].id : null,
+    hasMore
+  };
 });
 
 export const getManagerLeaveRequests = onCall(async (request) => {
