@@ -21,7 +21,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import com.google.firebase.auth.FirebaseAuth
-import com.google.firebase.auth.FirebaseAuthException
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.functions.FirebaseFunctions
 import com.google.firebase.messaging.FirebaseMessaging
@@ -52,8 +51,8 @@ class MainActivity : ComponentActivity() {
     }
 }
 
-internal fun authenticationErrorMessage(error: Exception?, registering: Boolean): String {
-    val code = (error as? FirebaseAuthException)?.errorCode
+internal fun authenticationErrorMessage(errorCode: String?, registering: Boolean): String {
+    val code = errorCode
     return when (code) {
         "ERROR_INVALID_EMAIL" -> "Podany adres e-mail jest nieprawidłowy."
         "ERROR_EMAIL_ALREADY_IN_USE" -> "Konto z tym adresem e-mail już istnieje. Zaloguj się."
@@ -317,7 +316,7 @@ fun LeaveManagerApp() {
                                         task.addOnCompleteListener { result ->
                                             if (!result.isSuccessful) {
                                                 loading = false
-                                                message = authenticationErrorMessage(result.exception, isRegisterMode)
+                                                message = authenticationErrorMessage((result.exception as? com.google.firebase.auth.FirebaseAuthException)?.errorCode, isRegisterMode)
                                                 messageIsError = true
                                             } else {
                                                 val user = result.result?.user
