@@ -481,4 +481,20 @@ test("Firebase emulator end-to-end employee, manager and admin workflow", async 
   });
   assert.equal(assignToInactiveManager.status, 400);
   assert.equal(assignToInactiveManager.body.error?.status, "FAILED_PRECONDITION");
+
+  // A disabled employee cannot be reactivated after their assigned manager
+  // has also been deactivated, even if the historical assignment remains.
+  const employeeDeactivated = resultOf(await callFunction("setEmployeeActive", adminToken, {
+    uid: employee2.uid, active: false
+  }));
+  assert.equal(employeeDeactivated.status, "deactivated");
+  const secondManagerDeactivated = resultOf(await callFunction("setEmployeeActive", adminToken, {
+    uid: manager2.uid, active: false
+  }));
+  assert.equal(secondManagerDeactivated.status, "deactivated");
+  const reactivateWithoutActiveManager = await callFunction("setEmployeeActive", adminToken, {
+    uid: employee2.uid, active: true
+  });
+  assert.equal(reactivateWithoutActiveManager.status, 400);
+  assert.equal(reactivateWithoutActiveManager.body.error?.status, "FAILED_PRECONDITION");
 });
