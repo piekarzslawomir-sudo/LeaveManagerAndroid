@@ -3,7 +3,16 @@ rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
     function signedIn() {
-      return request.auth != null && request.auth.token.email_verified == true;
+      return request.auth != null
+        && request.auth.token.email_verified == true
+        && (
+          request.auth.token.role == 'admin'
+          || (
+            exists(/databases/$(database)/documents/employees/$(request.auth.uid))
+            && get(/databases/$(database)/documents/employees/$(request.auth.uid)).data.companyId == request.auth.token.companyId
+            && get(/databases/$(database)/documents/employees/$(request.auth.uid)).data.active == true
+          )
+        );
     }
 
     function sameCompany(companyId) {
