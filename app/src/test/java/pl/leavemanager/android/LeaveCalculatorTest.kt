@@ -7,6 +7,14 @@ import java.time.LocalDate
 
 class LeaveCalculatorTest {
     @Test
+    fun leaveDatePickerAllowsTodayAndFutureButRejectsPastDates() {
+        val today = LocalDate.parse("2026-12-18")
+        assertTrue(LeaveCalculator.isSelectableLeaveDate(today, today))
+        assertTrue(LeaveCalculator.isSelectableLeaveDate(today.plusDays(1), today))
+        assertTrue(!LeaveCalculator.isSelectableLeaveDate(today.minusDays(1), today))
+    }
+
+    @Test
     fun countsWeekdaysAndSkipsWeekend() {
         assertEquals(
             5,
