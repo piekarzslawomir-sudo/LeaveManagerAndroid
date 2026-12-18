@@ -243,6 +243,12 @@ test("Firebase emulator end-to-end employee, manager and admin workflow", async 
   assert.equal(pendingQueueFirstPage.requests.length, 1);
   assert.equal(pendingQueueFirstPage.hasMore, true);
   assert.ok(pendingQueueFirstPage.nextCursor);
+  // A manager must not reuse a cursor issued for another manager's queue.
+  const crossManagerPendingCursor = await callFunction("getPendingLeaveRequests", manager2.idToken, {
+    limit: 1, cursor: pendingQueueFirstPage.nextCursor
+  });
+  assert.equal(crossManagerPendingCursor.status, 400);
+  assert.equal(crossManagerPendingCursor.body.error?.status, "INVALID_ARGUMENT");
   const pendingQueueSecondPage = resultOf(await callFunction("getPendingLeaveRequests", managerToken, {
     limit: 1, cursor: pendingQueueFirstPage.nextCursor
   }));
