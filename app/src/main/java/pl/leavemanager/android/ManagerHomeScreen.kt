@@ -265,6 +265,13 @@ fun ManagerHomeScreen(email: String, isAdmin: Boolean = false, onLogout: () -> U
             }
         }
         Text("Załadowano: ${requests.size} wniosków", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        if (nextCursor != null) {
+            Text(
+                "Wyszukiwanie obejmuje załadowane strony. Pobierz kolejne wnioski, aby rozszerzyć wyniki.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
         if (requestError != null) {
             Text("Nie udało się pobrać wniosków: ${requestError.orEmpty()}", color = MaterialTheme.colorScheme.error)
             OutlinedButton(
