@@ -94,7 +94,7 @@ fun ManagerHomeScreen(email: String, isAdmin: Boolean = false, onLogout: () -> U
                         status = item["status"] as? String ?: "pending"
                     )
                 }
-                requests = if (cursor == null) page else requests + page
+                requests = if (cursor == null) page else (requests + page).distinctBy { it.id }
                 nextCursor = root?.get("nextCursor") as? String
                 loading = false
                 loadingMore = false
