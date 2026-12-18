@@ -1,0 +1,70 @@
+package pl.leavemanager.android
+
+import com.google.android.gms.tasks.Task
+import com.google.android.gms.tasks.Tasks
+import com.google.firebase.auth.FirebaseAuth
+import com.google.firebase.functions.FirebaseFunctions
+import com.google.firebase.functions.HttpsCallableResult
+
+/**
+ * Serializes FCM token registration with logout for each signed-in UID.
+ *
+ * A registration that was already sent is allowed to finish before unregister
+ * runs. New registrations are rejected from beginLogout() until endLogout().
+ */
+internal object FcmTokenLifecycle {
+    private val lock = Any()
+    private val loggingOut = mutableSetOf<String>()
+    private val pendingRegistrations = mutableMapOf<String, MutableSet<Task<HttpsCallableResult>>>()
+
+    fun register(uid: String, token: String): Task<HttpsCallableResult>? = synchronized(lock) {
+        if (token.isBlank() || loggingOut.contains(uid) ||
+            FirebaseAuth.getInstance().currentUser?.uid != uid
+        ) return@synchronized null
+
+        val task = FirebaseFunctions.getInstance("europe-west1")
+            .getHttpsCallable("registerFcmToken")
+            .call(mapOf("token" to token))
+        val tasks = pendingRegistrations.getOrPut(uid) { mutableSetOf() }
+        tasks.add(task)
+        task.addOnCompleteListener {
+            synchronized(lock) {
+                pendingRegistrations[uid]?.let { pending ->
+                    pending.remove(task)
+                    if (pending.isEmpty()) pendingRegistrations.remove(uid)
+                }
+            }
+        }
+        task
+    }
+
+    fun beginLogout(uid: String) {
+        synchronized(lock) { loggingOut.add(uid) }
+    }
+
+    fun unregisterAfterPending(uid: String, token: String): Task<HttpsCallableResult> {
+        val pending = synchronized(lock) {
+            pendingRegistrations[uid]?.toList().orEmpty()
+        }
+        return Tasks.whenAllComplete(pending).continueWithTask {
+            if (FirebaseAuth.getInstance().currentUser?.uid != uid) {
+                Tasks.forException(IllegalStateException("Sesja użytkownika uległa zmianie."))
+            } else {
+                FirebaseFunctions.getInstance("europe-west1")
+                    .getHttpsCallable("unregisterFcmToken")
+                    .call(mapOf("token" to token))
+            }
+        }
+    }
+
+    fun awaitPendingRegistrations(uid: String): Task<Void> {
+        val pending = synchronized(lock) {
+            pendingRegistrations[uid]?.toList().orEmpty()
+        }
+        return Tasks.whenAllComplete(pending).continueWith { Tasks.forResult(null) }
+    }
+
+    fun endLogout(uid: String) {
+        synchronized(lock) { loggingOut.remove(uid) }
+    }
+}
