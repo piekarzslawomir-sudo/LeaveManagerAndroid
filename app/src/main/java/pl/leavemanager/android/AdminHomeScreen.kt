@@ -416,6 +416,13 @@ fun AdminHomeScreen(email: String, onLogout: () -> Unit) {
             Spacer(Modifier.height(8.dp))
             if (loading) {
                 Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
+            } else if (employees.isEmpty() && messageIsError) {
+                Column(Modifier.fillMaxWidth().weight(1f), horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.Center) {
+                    Text("Nie udało się załadować katalogu pracowników.", color = MaterialTheme.colorScheme.error)
+                    Spacer(Modifier.height(8.dp))
+                    OutlinedButton(onClick = { loadEmployees() }, enabled = !loading) { Text("Spróbuj ponownie") }
+                }
             } else if (employees.isEmpty()) {
                 Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) { Text("Brak przypisanych pracowników.") }
             } else if (filteredEmployees.isEmpty()) {
