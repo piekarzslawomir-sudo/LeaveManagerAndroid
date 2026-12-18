@@ -488,6 +488,12 @@ test("Firebase emulator end-to-end employee, manager and admin workflow", async 
     uid: employee2.uid, active: false
   }));
   assert.equal(employeeDeactivated.status, "deactivated");
+  // employee1 was reassigned to manager2 earlier in this scenario;
+  // deactivate that report as well before disabling manager2.
+  const reassignedEmployeeDeactivated = resultOf(await callFunction("setEmployeeActive", adminToken, {
+    uid: employee.uid, active: false
+  }));
+  assert.equal(reassignedEmployeeDeactivated.status, "deactivated");
   const secondManagerDeactivated = resultOf(await callFunction("setEmployeeActive", adminToken, {
     uid: manager2.uid, active: false
   }));
