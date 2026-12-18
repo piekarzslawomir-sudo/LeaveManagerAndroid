@@ -54,6 +54,7 @@ fun ManagerHomeScreen(email: String, isAdmin: Boolean = false, onLogout: () -> U
     var calendarMonth by remember { mutableStateOf(YearMonth.now()) }
     var calendarAbsences by remember { mutableStateOf<List<TeamAbsence>>(emptyList()) }
     var calendarLoading by remember { mutableStateOf(true) }
+    var calendarError by remember { mutableStateOf<String?>(null) }
     var calendarLoadGeneration by remember { mutableStateOf(0) }
     var selectedCalendarDay by remember { mutableStateOf<LocalDate?>(null) }
 
@@ -110,6 +111,7 @@ fun ManagerHomeScreen(email: String, isAdmin: Boolean = false, onLogout: () -> U
         calendarLoadGeneration += 1
         val generation = calendarLoadGeneration
         calendarLoading = true
+        calendarError = null
         // Never show the previous month's absences under a newly selected month
         // if the next calendar request fails.
         calendarAbsences = emptyList()
@@ -133,8 +135,7 @@ fun ManagerHomeScreen(email: String, isAdmin: Boolean = false, onLogout: () -> U
             .addOnFailureListener { error ->
                 if (generation != calendarLoadGeneration) return@addOnFailureListener
                 calendarLoading = false
-                message = error.localizedMessage ?: "Nie udało się pobrać kalendarza nieobecności."
-                messageIsError = true
+                calendarError = error.localizedMessage ?: "Nie udało się pobrać kalendarza nieobecności."
             }
     }
 
@@ -183,7 +184,9 @@ fun ManagerHomeScreen(email: String, isAdmin: Boolean = false, onLogout: () -> U
             TextButton(onClick = { calendarMonth = calendarMonth.plusMonths(1); selectedCalendarDay = null; loadCalendar(calendarMonth) }) { Text("›") }
             TextButton(enabled = !calendarLoading, onClick = { loadCalendar() }) { Text("Odśwież") }
         }
-        if (calendarLoading) LinearProgressIndicator(Modifier.fillMaxWidth()) else {
+        if (calendarLoading) LinearProgressIndicator(Modifier.fillMaxWidth()) else if (calendarError != null) {
+            Text(calendarError.orEmpty(), color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+        } else {
             val firstOffset = calendarMonth.atDay(1).dayOfWeek.value - 1
             val cells: List<LocalDate?> = List(firstOffset) { null } + (1..calendarMonth.lengthOfMonth()).map { calendarMonth.atDay(it) }
             Row(Modifier.fillMaxWidth()) {
