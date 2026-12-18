@@ -113,7 +113,9 @@ fun EmployeeHomeScreen(email: String, onLogout: () -> Unit) {
             }
             .addOnFailureListener { error ->
                 if (requestGeneration != dataLoadGeneration) return@addOnFailureListener
-                if (cursor == null) data = null
+                // Keep the last successfully loaded account data visible when
+                // a manual refresh fails; a network error does not mean the
+                // employee account has become inactive.
                 loading = false
                 loadingMore = false
                 message = error.localizedMessage ?: "Nie udało się pobrać danych pracownika."
@@ -135,7 +137,7 @@ fun EmployeeHomeScreen(email: String, onLogout: () -> Unit) {
             TextButton(onClick = onLogout) { Text("Wyloguj") }
         }
         Spacer(Modifier.height(16.dp))
-        if (loading) {
+        if (loading && data == null) {
             Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
                 CircularProgressIndicator()
             }
@@ -151,6 +153,11 @@ fun EmployeeHomeScreen(email: String, onLogout: () -> Unit) {
             }
         } else {
             val employeeData = data!!
+            if (loading) LinearProgressIndicator(Modifier.fillMaxWidth())
+            if (message.isNotBlank() && !showForm) {
+                Spacer(Modifier.height(6.dp))
+                Text(message, color = if (messageIsError) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary)
+            }
             Text(
                 employeeData.displayName.ifBlank { "Moje konto pracownika" },
                 style = MaterialTheme.typography.titleLarge,
