@@ -5,12 +5,17 @@ service cloud.firestore {
     function signedIn() {
       return request.auth != null
         && request.auth.token.email_verified == true
+        && request.auth.token.companyId is string
+        && request.auth.token.companyId.size() > 0
         && (
           request.auth.token.role == 'admin'
           || (
-            exists(/databases/$(database)/documents/employees/$(request.auth.uid))
+            request.auth.token.role in ['employee', 'manager']
+            && exists(/databases/$(database)/documents/employees/$(request.auth.uid))
             && get(/databases/$(database)/documents/employees/$(request.auth.uid)).data.companyId == request.auth.token.companyId
             && get(/databases/$(database)/documents/employees/$(request.auth.uid)).data.active == true
+            // A stale ID token must not preserve access after a role change.
+            && get(/databases/$(database)/documents/employees/$(request.auth.uid)).data.role == request.auth.token.role
           )
         );
     }
