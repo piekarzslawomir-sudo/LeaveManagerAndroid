@@ -122,6 +122,10 @@ fun AdminHomeScreen(email: String, onLogout: () -> Unit) {
                     (employees + pageEmployees).distinctBy { it.uid }
                 employeeNextCursor = root?.get("nextCursor") as? String
                 directoryLoadError = null
+                if (previousDirectoryError != null && message == previousDirectoryError) {
+                    message = ""
+                    messageIsError = false
+                }
                 loading = false
                 loadingMoreEmployees = false
             }
