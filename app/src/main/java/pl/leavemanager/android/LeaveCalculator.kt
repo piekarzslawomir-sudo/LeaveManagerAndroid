@@ -9,8 +9,11 @@ import java.time.LocalDate
  */
 object LeaveCalculator {
     /** Leave requests cannot start or end before the current local date. */
-    fun isSelectableLeaveDate(date: LocalDate, today: LocalDate = LocalDate.now()): Boolean =
-        !date.isBefore(today)
+    fun isSelectableLeaveDate(
+        date: LocalDate,
+        today: LocalDate = LocalDate.now(),
+        minimumDate: LocalDate = today
+    ): Boolean = !date.isBefore(today) && !date.isBefore(minimumDate)
 
     fun overlaps(
         firstFrom: LocalDate,
