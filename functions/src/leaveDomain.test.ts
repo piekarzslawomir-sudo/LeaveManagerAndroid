@@ -47,3 +47,26 @@ test("Christmas Eve is a public holiday from 2025, not in earlier years", () => 
   assert.equal(countWorkingDays(day("2024-12-24"), day("2024-12-24"), new Set()), 1);
   assert.equal(countWorkingDays(day("2025-12-24"), day("2025-12-24"), new Set()), 0);
 });
+
+test("Gregorian Easter calculation covers leap years and century boundaries", () => {
+  const expected: Record<number, string> = {
+    2024: "2024-03-31",
+    2027: "2027-03-28",
+    2038: "2038-04-25",
+    2049: "2049-04-18",
+    2100: "2100-03-28"
+  };
+  for (const [year, date] of Object.entries(expected)) {
+    assert.equal(easterSunday(Number(year)).toISOString().slice(0, 10), date);
+  }
+});
+
+test("movable Polish holidays remain correct across year boundaries", () => {
+  const holidays2027 = polishHolidays(2027);
+  assert.equal(holidays2027.has("2027-03-28"), true); // Easter Sunday
+  assert.equal(holidays2027.has("2027-03-29"), true); // Easter Monday
+  assert.equal(holidays2027.has("2027-05-16"), true); // Pentecost
+  assert.equal(holidays2027.has("2027-05-27"), true); // Corpus Christi
+  assert.equal(holidays2027.has("2027-12-24"), true); // Christmas Eve
+  assert.equal(holidays2027.has("2027-12-24"), polishHolidays(2026).has("2026-12-24"));
+});
