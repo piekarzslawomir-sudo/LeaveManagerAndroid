@@ -463,4 +463,22 @@ test("Firebase emulator end-to-end employee, manager and admin workflow", async 
   assert.equal(formerManagerVisiblePage.requests[0].id, concurrentWinner.body.result.requestId);
   assert.equal(formerManagerVisiblePage.hasMore, false);
   assert.equal(formerManagerVisiblePage.nextCursor, null);
+
+  // Moving the last report away must serialize with manager deactivation.
+  // Once the manager is inactive, assigning a new report to that manager is rejected.
+  const moveLastReport = resultOf(await callFunction("saveEmployeeProfile", adminToken, {
+    uid: employee2.uid, displayName: "Jan Testowy", department: "Produkcja",
+    managerUid: manager2.uid, role: "employee", annualLimit: 26
+  }));
+  assert.equal(moveLastReport.status, "saved");
+  const managerDeactivated = resultOf(await callFunction("setEmployeeActive", adminToken, {
+    uid: manager.uid, active: false
+  }));
+  assert.equal(managerDeactivated.status, "deactivated");
+  const assignToInactiveManager = await callFunction("saveEmployeeProfile", adminToken, {
+    uid: employee2.uid, displayName: "Jan Testowy", department: "Produkcja",
+    managerUid: manager.uid, role: "employee", annualLimit: 26
+  });
+  assert.equal(assignToInactiveManager.status, 400);
+  assert.equal(assignToInactiveManager.body.error?.status, "FAILED_PRECONDITION");
 });
