@@ -54,6 +54,14 @@ function resultOf(response) {
   return response.body.result;
 }
 
+async function readHolidayRevision(companyId) {
+  const lockId = `${encodeURIComponent(companyId)}_holidays`;
+  const response = await firestoreRequest("GET", `companyLocks/${lockId}`, "owner");
+  if (response.status === 404) return 0;
+  assert.equal(response.status, 200, `Could not read emulator holiday lock: ${JSON.stringify(response.body)}`);
+  return Number(response.body.fields?.revision?.integerValue ?? 0);
+}
+
 test("Firebase emulator end-to-end employee, manager and admin workflow", async () => {
   const [employee, employee2, manager, manager2, admin, outsider, unverified] = await Promise.all([
     signIn("pracownik1@leavemanager.test"),
@@ -411,17 +419,33 @@ test("Firebase emulator end-to-end employee, manager and admin workflow", async 
   const deletedDepartment = resultOf(await callFunction("deleteDepartment", adminToken, { id: savedDepartment.id }));
   assert.equal(deletedDepartment.status, "deleted");
 
+  const initialHolidayRevision = await readHolidayRevision("demo-company");
   const savedHoliday = resultOf(await callFunction("saveCompanyHoliday", adminToken, {
     date: "2027-06-11", name: "Dzień testowy"
   }));
   assert.equal(savedHoliday.status, "saved");
+  assert.equal(await readHolidayRevision("demo-company"), initialHolidayRevision + 1,
+    "Creating a company holiday must advance the revision fence");
   const holidayOnlyLeave = await callFunction("submitLeaveRequest", employee2.idToken, {
     startDate: "2027-06-11", endDate: "2027-06-11", note: "Dzień ustawiony jako święto firmowe"
   });
   assert.equal(holidayOnlyLeave.status, 400);
   assert.equal(holidayOnlyLeave.body.error?.status, "INVALID_ARGUMENT");
+  const updatedHoliday = resultOf(await callFunction("saveCompanyHoliday", adminToken, {
+    date: "2027-06-11", name: "Zaktualizowany dzień testowy"
+  }));
+  assert.equal(updatedHoliday.status, "saved");
+  assert.equal(await readHolidayRevision("demo-company"), initialHolidayRevision + 2,
+    "Updating a company holiday must advance the revision fence");
   const deletedHoliday = resultOf(await callFunction("deleteCompanyHoliday", adminToken, { id: savedHoliday.id }));
   assert.equal(deletedHoliday.status, "deleted");
+  assert.equal(await readHolidayRevision("demo-company"), initialHolidayRevision + 3,
+    "Deleting a company holiday must advance the revision fence");
+  const duplicateHolidayDelete = await callFunction("deleteCompanyHoliday", adminToken, { id: savedHoliday.id });
+  assert.equal(duplicateHolidayDelete.status, 404);
+  assert.equal(duplicateHolidayDelete.body.error?.status, "NOT_FOUND");
+  assert.equal(await readHolidayRevision("demo-company"), initialHolidayRevision + 3,
+    "A rejected delete must not advance the revision fence");
 
   const managerDeactivation = await callFunction("setEmployeeActive", adminToken, {
     uid: manager.uid, active: false
