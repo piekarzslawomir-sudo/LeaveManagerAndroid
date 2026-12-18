@@ -114,3 +114,38 @@ Kalkulator uwzględnia soboty, niedziele i ustawowe święta w Polsce, w tym ruc
 ## Budowanie APK
 GitHub Actions uruchamia testy jednostkowe i buduje `app-debug.apk` po zmianach w gałęzi `main`. Plik APK jest dostępny jako artefakt danego uruchomienia workflow:
 [GitHub Actions](https://github.com/piekarzslawomir-sudo/LeaveManagerAndroid/actions).
+
+
+## Lokalny Firebase Emulator i konta testowe
+
+Debug APK jest skonfigurowany tak, aby łączyć się wyłącznie z lokalnymi emulatorami Auth, Firestore i Cloud Functions. Wariant release nie przełącza się na emulatory.
+
+1. Zainstaluj Firebase CLI i zależności Functions:
+   `npm install --prefix functions`
+2. W terminalu w katalogu głównym uruchom emulatory:
+   `firebase emulators:start --project leavemanager-a31a2 --only auth,firestore,functions`
+3. W drugim terminalu, również w katalogu głównym, utwórz demonstracyjne konta i dane:
+   - PowerShell: `$env:GCLOUD_PROJECT="leavemanager-a31a2"; $env:FIREBASE_AUTH_EMULATOR_HOST="127.0.0.1:9099"; $env:FIRESTORE_EMULATOR_HOST="127.0.0.1:8080"; npm --prefix functions run seed:emulator`
+   - Bash: `GCLOUD_PROJECT=leavemanager-a31a2 FIREBASE_AUTH_EMULATOR_HOST=127.0.0.1:9099 FIRESTORE_EMULATOR_HOST=127.0.0.1:8080 npm --prefix functions run seed:emulator`
+4. Zbuduj i uruchom wariant debug na emulatorze Android:
+   `./gradlew installDebug -PfirebaseEmulatorHost=10.0.2.2`
+   Na Windows użyj `gradlew.bat installDebug -PfirebaseEmulatorHost=10.0.2.2`.
+   Dla fizycznego telefonu podaj adres IP komputera w lokalnej sieci zamiast `10.0.2.2` i zezwól na połączenia z portów emulatorów.
+
+### Konta demonstracyjne
+
+Seed tworzy/odświeża 7 kont w emulatorze Auth: administratora, dwóch kierowników, dwóch pracowników w firmie demonstracyjnej, pracownika w odizolowanej drugiej firmie oraz konto z niezweryfikowanym adresem do testów odmowy dostępu. Dodaje też profile, salda oraz przykładowy oczekujący wniosek.
+
+| Rola / przeznaczenie | E-mail |
+|---|---|
+| Administrator | `admin@leavemanager.test` |
+| Kierownik | `manager@leavemanager.test` |
+| Drugi kierownik | `manager2@leavemanager.test` |
+| Pracownik 1 | `pracownik1@leavemanager.test` |
+| Pracownik 2 | `pracownik2@leavemanager.test` |
+| Pracownik innej firmy (test izolacji) | `pracownik-inna-firma@leavemanager.test` |
+| Konto niezweryfikowane (test odmowy) | `niezweryfikowany@leavemanager.test` |
+
+Wszystkie powyższe konta testowe używają hasła `TestOnly-2026!`. Hasło jest przeznaczone wyłącznie do lokalnego emulatora i nie może być używane w prawdziwych kontach. Seed odmawia działania, jeśli projekt lub adresy emulatorów nie wskazują jawnie na lokalne środowisko. Dane emulatora są tymczasowe i znikają po wyczyszczeniu jego danych; ponowne uruchomienie seeda odtworzy konta.
+
+Firebase Emulator UI: `http://localhost:4000` (Auth, Firestore i Functions). Nie uruchamiaj tego seeda na produkcyjnym Firebase.
