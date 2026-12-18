@@ -275,6 +275,7 @@ fun EmployeeHomeScreen(email: String, onLogout: () -> Unit) {
             if (showEndDatePicker) {
                 LeaveDatePickerDialog(
                     initialDate = runCatching { LocalDate.parse(endDate) }.getOrDefault(LocalDate.now()),
+                    minimumDate = runCatching { LocalDate.parse(startDate) }.getOrDefault(LocalDate.now()),
                     onDismiss = { showEndDatePicker = false },
                     onDateSelected = { selected ->
                         endDate = selected.toString()
@@ -340,6 +341,7 @@ fun EmployeeHomeScreen(email: String, onLogout: () -> Unit) {
 @Composable
 private fun LeaveDatePickerDialog(
     initialDate: LocalDate,
+    minimumDate: LocalDate = LocalDate.now(),
     onDismiss: () -> Unit,
     onDateSelected: (LocalDate) -> Unit
 ) {
@@ -349,7 +351,7 @@ private fun LeaveDatePickerDialog(
         selectableDates = object : SelectableDates {
             override fun isSelectableDate(utcTimeMillis: Long): Boolean {
                 val date = Instant.ofEpochMilli(utcTimeMillis).atZone(ZoneOffset.UTC).toLocalDate()
-                return LeaveCalculator.isSelectableLeaveDate(date, today)
+                return LeaveCalculator.isSelectableLeaveDate(date, today, minimumDate)
             }
 
             override fun isSelectableYear(year: Int): Boolean = year >= today.year
