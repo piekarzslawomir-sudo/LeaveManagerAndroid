@@ -1078,17 +1078,22 @@ export const setEmployeeActive = onCall(async (request) => {
       // Re-check and lock the assigned manager in the same transaction as
       // employee activation. A concurrent manager deactivation must conflict
       // with this write rather than leave an active employee without a manager.
-      let managerToLock: FirebaseFirestore.DocumentSnapshot | null = null;
+      let lockAssignedManager = () => {};
       if (active && claims.role === "employee") {
         const managerUid = String(currentEmployee.data()?.managerUid ?? "");
         if (!managerUid || managerUid === uid) {
           throw new HttpsError("failed-precondition", "Przed aktywacją pracownika przypisz mu bezpośredniego kierownika.");
         }
-        managerToLock = await transaction.get(db.collection("employees").doc(managerUid));
-        if (!managerToLock.exists || managerToLock.data()?.companyId !== user.companyId ||
-            managerToLock.data()?.active !== true || managerToLock.data()?.role !== "manager") {
+        const managerRef = db.collection("employees").doc(managerUid);
+        const managerSnapshot = await transaction.get(managerRef);
+        if (!managerSnapshot.exists || managerSnapshot.data()?.companyId !== user.companyId ||
+            managerSnapshot.data()?.active !== true || managerSnapshot.data()?.role !== "manager") {
           throw new HttpsError("failed-precondition", "Pracownik może być aktywowany tylko z aktywnym kierownikiem.");
         }
+        lockAssignedManager = () => transaction.update(managerRef, {
+          teamAssignmentRevision: FieldValue.increment(1),
+          updatedAt: FieldValue.serverTimestamp()
+        });
       }
 
       if (!active) {
@@ -1112,12 +1117,7 @@ export const setEmployeeActive = onCall(async (request) => {
         }
       }
 
-      if (managerToLock) {
-        transaction.update(managerToLock.ref, {
-          teamAssignmentRevision: FieldValue.increment(1),
-          updatedAt: FieldValue.serverTimestamp()
-        });
-      }
+      lockAssignedManager();
       transaction.update(employeeRef, {
         active,
         updatedAt: FieldValue.serverTimestamp()
