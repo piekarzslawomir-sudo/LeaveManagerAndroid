@@ -1,4 +1,5 @@
 import { countWorkingDays, dateKey, overlaps } from "./leaveDomain";
+import { canReceiveNotification } from "./notificationEligibility";
 import { initializeApp } from "firebase-admin/app";
 import { getAuth } from "firebase-admin/auth";
 import { getMessaging } from "firebase-admin/messaging";
@@ -29,15 +30,19 @@ async function notifyUser(
     // Device tokens can outlive an account's active session. Re-check the recipient's
     // live Auth state and employee profile before sending any notification.
     const recipient = await auth.getUser(uid);
-    if (recipient.disabled) return;
     const recipientClaims = recipient.customClaims ?? {};
-    const recipientRole = String(recipientClaims.role ?? "");
-    const recipientCompanyId = String(recipientClaims.companyId ?? "");
-    if (!["employee", "manager"].includes(recipientRole) || !recipientCompanyId) return;
     const recipientProfile = await db.collection("employees").doc(uid).get();
-    if (!recipientProfile.exists ||
-        recipientProfile.data()?.active !== true ||
-        recipientProfile.data()?.companyId !== recipientCompanyId) return;
+    const profile = recipientProfile.data();
+    if (!canReceiveNotification({
+      disabled: recipient.disabled,
+      emailVerified: recipient.emailVerified,
+      role: recipientClaims.role,
+      companyId: recipientClaims.companyId,
+      profileExists: recipientProfile.exists,
+      profileActive: profile?.active,
+      profileRole: profile?.role,
+      profileCompanyId: profile?.companyId
+    })) return;
 
     const snapshot = await db.collection("userDevices").doc(uid).collection("tokens").get();
     const entries = snapshot.docs
