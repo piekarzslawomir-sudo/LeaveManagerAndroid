@@ -12,6 +12,8 @@ class LeaveCalculatorTest {
         assertTrue(LeaveCalculator.isSelectableLeaveDate(today, today))
         assertTrue(LeaveCalculator.isSelectableLeaveDate(today.plusDays(1), today))
         assertTrue(!LeaveCalculator.isSelectableLeaveDate(today.minusDays(1), today))
+        assertTrue(!LeaveCalculator.isSelectableLeaveDate(today.plusDays(2), today, today.plusDays(3)))
+        assertTrue(LeaveCalculator.isSelectableLeaveDate(today.plusDays(3), today, today.plusDays(3)))
     }
 
     @Test
