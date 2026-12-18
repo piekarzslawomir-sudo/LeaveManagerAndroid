@@ -12,14 +12,15 @@ Aplikacja Android do zarządzania urlopami pracowników jednej firmy (docelowo o
 
 ## Aktualny stan
 - Logowanie, rejestracja, reset hasła i wymagana weryfikacja adresu e-mail przez Firebase Authentication (e-mail/hasło).
-- Pracownik: pobieranie profilu, salda i historii wniosków z Cloud Functions; składanie wniosku przez backend.
-- Kierownik: historia wniosków z wyszukiwaniem i filtrami statusu, miesięczny kalendarz nieobecności zespołu oraz zatwierdzanie/odrzucanie oczekujących wniosków podległych pracowników.
-- Administrator: katalog do 300 pracowników z wyszukiwaniem i filtrami działu/roli/statusu konta, edycja profili, przypisywanie działu i kierownika, role pracownik/kierownik, limity urlopu, aktywacja/dezaktywacja kont, zarządzanie działami i świętami firmowymi oraz podgląd audytu.
+- Pracownik: pobieranie profilu, salda i historii wniosków z Cloud Functions; historia jest stronicowana, a kolejne strony można doładowywać bez utraty salda i już pobranych rekordów; składanie wniosku przez backend.
+- Kierownik: stronicowana historia wniosków z wyszukiwaniem i filtrami statusu, miesięczny kalendarz nieobecności zespołu oraz zatwierdzanie/odrzucanie oczekujących wniosków podległych pracowników. Backend wiąże kursory z zakresem firmy, statusem i uprawnieniami kierownika.
+- Administrator: katalog do 300 pracowników z wyszukiwaniem i filtrami działu/roli/statusu konta oraz stronicowaniem; edycja profili, przypisywanie działu i kierownika, role pracownik/kierownik, limity urlopu, aktywacja/dezaktywacja kont, zarządzanie działami i świętami firmowymi oraz podgląd audytu.
 - Role są odczytywane ze zweryfikowanych Firebase custom claims. Panel administratora nie pozwala nadawać kolejnej roli administratora.
 - Salda i wnioski są zmieniane wyłącznie przez zaufane Cloud Functions.
 - Demonstracyjny pulpit nadal działa lokalnie i nie zapisuje danych w Firestore.
 - Powiadomienia push dla kierownika po złożeniu wniosku oraz dla pracownika po zatwierdzeniu lub odrzuceniu; aplikacja prosi o zgodę na powiadomienia i wyrejestrowuje token przy wylogowaniu.
 - Obliczanie dni roboczych pomija weekendy i ustawowe święta w Polsce oraz święta firmowe zapisane w Firestore.
+- Stronicowanie historii pracownika, historii kierownika, kolejki oczekujących i katalogu administratora wykorzystuje stabilne kursory; testy emulatora sprawdzają granice stron, błędne kursory i izolację kursora pomiędzy kierownikami.
 - Testy jednostkowe domeny urlopowej i testy integracyjne E2E w Firebase Emulator Suite: izolacja firm, reguły Firestore, składanie, zatwierdzanie i odrzucanie wniosków, nakładanie terminów, saldo oraz operacje administratora. GitHub Actions buduje również debug APK.
 - Reguły Firestore w trybie restrykcyjnym; indeksy wymagane przez zapytania są opisane w `firestore.indexes.json`.
 - Konfiguracja Android Firebase (`app/google-services.json`) jest dodana; w Firebase Console trzeba włączyć dostawcę E-mail/hasło.
