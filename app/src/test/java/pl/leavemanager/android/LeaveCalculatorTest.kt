@@ -33,6 +33,22 @@ class LeaveCalculatorTest {
     }
 
     @Test
+    fun countsLeapDayAsAWorkingDay() {
+        assertEquals(
+            1,
+            LeaveCalculator.countWorkingDays(LocalDate.parse("2024-02-29"), LocalDate.parse("2024-02-29"))
+        )
+    }
+
+    @Test
+    fun countsWorkingDaysAcrossYearBoundaryAndSkipsNewYearsDay() {
+        assertEquals(
+            2,
+            LeaveCalculator.countWorkingDays(LocalDate.parse("2026-12-31"), LocalDate.parse("2027-01-04"))
+        )
+    }
+
+    @Test
     fun weekendOnlyRangeHasNoWorkingDays() {
         assertEquals(
             0,
