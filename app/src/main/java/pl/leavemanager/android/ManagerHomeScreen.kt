@@ -49,6 +49,7 @@ fun ManagerHomeScreen(email: String, isAdmin: Boolean = false, onLogout: () -> U
     var actionInProgress by remember { mutableStateOf<String?>(null) }
     var message by remember { mutableStateOf("") }
     var messageIsError by remember { mutableStateOf(false) }
+    var requestError by remember { mutableStateOf<String?>(null) }
     var requestSearch by remember { mutableStateOf("") }
     var requestStatusFilter by remember { mutableStateOf("all") }
     var calendarMonth by remember { mutableStateOf(YearMonth.now()) }
@@ -62,6 +63,7 @@ fun ManagerHomeScreen(email: String, isAdmin: Boolean = false, onLogout: () -> U
         requestLoadGeneration += 1
         val generation = requestLoadGeneration
         if (cursor == null) {
+            requestError = null
             loading = true
             nextCursor = null
             // A status-filter refresh must not leave requests from the previous
@@ -95,6 +97,7 @@ fun ManagerHomeScreen(email: String, isAdmin: Boolean = false, onLogout: () -> U
                 nextCursor = root?.get("nextCursor") as? String
                 loading = false
                 loadingMore = false
+                requestError = null
                 message = ""
                 messageIsError = false
             }
@@ -102,8 +105,7 @@ fun ManagerHomeScreen(email: String, isAdmin: Boolean = false, onLogout: () -> U
                 if (generation != requestLoadGeneration) return@addOnFailureListener
                 loading = false
                 loadingMore = false
-                message = error.localizedMessage ?: "Nie udało się pobrać wniosków."
-                messageIsError = true
+                requestError = error.localizedMessage ?: "Nie udało się pobrać wniosków."
             }
     }
 
@@ -275,7 +277,14 @@ fun ManagerHomeScreen(email: String, isAdmin: Boolean = false, onLogout: () -> U
         } else if (visibleRequests.isEmpty()) {
             Column(Modifier.fillMaxWidth().weight(1f), horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.Center) {
-                Text("Brak wniosków dla wybranych filtrów.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                if (requestError != null) {
+                    Text("Nie udało się pobrać wniosków: ${requestError.orEmpty()}", color = MaterialTheme.colorScheme.error)
+                    OutlinedButton(onClick = { loadRequests(requestStatusFilter) }, enabled = !loading && !loadingMore) {
+                        Text("Spróbuj ponownie")
+                    }
+                } else {
+                    Text("Brak wniosków dla wybranych filtrów.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
                 if (nextCursor != null) {
                     OutlinedButton(
                         onClick = { loadRequests(requestStatusFilter, nextCursor) },
