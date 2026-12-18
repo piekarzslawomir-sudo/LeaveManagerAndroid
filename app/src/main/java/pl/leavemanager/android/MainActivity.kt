@@ -106,15 +106,19 @@ fun LeaveManagerApp() {
         val finishLogout = {
             if (finished.compareAndSet(false, true)) {
                 handler.removeCallbacks(timeout)
-                // Never sign out a different account if this callback outlives its session.
-                if (sessionUid != null && auth.currentUser?.uid == sessionUid) {
+                // A delayed callback must neither sign out nor clear the UI for
+                // a newer session that was started after this logout began.
+                val stillOwnsSession = auth.currentUser?.uid == sessionUid
+                if (sessionUid != null && stillOwnsSession) {
                     auth.signOut()
                 }
-                signedInEmail = null
-                signedInRole = null
-                roleError = null
-                password = ""
-                message = ""
+                if (stillOwnsSession) {
+                    signedInEmail = null
+                    signedInRole = null
+                    roleError = null
+                    password = ""
+                    message = ""
+                }
             }
         }
         timeout = Runnable { finishLogout() }
