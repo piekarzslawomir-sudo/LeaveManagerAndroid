@@ -26,6 +26,19 @@ async function notifyUser(
   // The Firebase Emulator Suite has no FCM emulator. Keep integration tests offline.
   if (process.env.FUNCTIONS_EMULATOR === "true") return;
   try {
+    // Device tokens can outlive an account's active session. Re-check the recipient's
+    // live Auth state and employee profile before sending any notification.
+    const recipient = await auth.getUser(uid);
+    if (recipient.disabled) return;
+    const recipientClaims = recipient.customClaims ?? {};
+    const recipientRole = String(recipientClaims.role ?? "");
+    const recipientCompanyId = String(recipientClaims.companyId ?? "");
+    if (!["employee", "manager"].includes(recipientRole) || !recipientCompanyId) return;
+    const recipientProfile = await db.collection("employees").doc(uid).get();
+    if (!recipientProfile.exists ||
+        recipientProfile.data()?.active !== true ||
+        recipientProfile.data()?.companyId !== recipientCompanyId) return;
+
     const snapshot = await db.collection("userDevices").doc(uid).collection("tokens").get();
     const entries = snapshot.docs
       .map((doc) => ({ ref: doc.ref, token: String(doc.data().token ?? "") }))
@@ -42,7 +55,7 @@ async function notifyUser(
       let hasInvalidTokens = false;
       result.responses.forEach((response, index) => {
         if (!response.success &&
-            response.error?.code === "messaging/registration-token-not-registered") {
+            ["messaging/registration-token-not-registered", "messaging/invalid-registration-token"].includes(response.error?.code ?? "")) {
           cleanup.delete(chunk[index].ref);
           hasInvalidTokens = true;
         }
