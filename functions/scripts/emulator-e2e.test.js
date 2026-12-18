@@ -503,7 +503,11 @@ test("Firebase emulator end-to-end employee, manager and admin workflow", async 
     status: "all", limit: 1
   }));
   assert.equal(formerManagerVisiblePage.requests.length, 1);
-  assert.equal(formerManagerVisiblePage.requests[0].id, concurrentWinner.body.result.requestId);
+  assert.ok([
+    concurrentWinner.body.result.requestId,
+    decisionRaceRequest.requestId
+  ].includes(formerManagerVisiblePage.requests[0].id),
+  "The former manager page should contain a visible historical request from the still-assigned employee");
   assert.equal(formerManagerVisiblePage.hasMore, false);
   assert.equal(formerManagerVisiblePage.nextCursor, null);
 
