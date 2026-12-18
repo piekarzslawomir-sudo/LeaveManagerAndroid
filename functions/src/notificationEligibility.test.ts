@@ -1,3 +1,5 @@
+import assert from "node:assert/strict";
+import test from "node:test";
 import { canReceiveNotification, NotificationRecipientState } from "./notificationEligibility";
 
 const activeEmployee: NotificationRecipientState = {
@@ -11,34 +13,32 @@ const activeEmployee: NotificationRecipientState = {
   profileCompanyId: "demo-company"
 };
 
-describe("canReceiveNotification", () => {
-  it("allows an active, verified employee with matching claims and profile", () => {
-    expect(canReceiveNotification(activeEmployee)).toBe(true);
-  });
+test("allows an active, verified employee with matching claims and profile", () => {
+  assert.equal(canReceiveNotification(activeEmployee), true);
+});
 
-  it("allows an active, verified manager with matching claims and profile", () => {
-    expect(canReceiveNotification({
-      ...activeEmployee,
-      role: "manager",
-      profileRole: "manager"
-    })).toBe(true);
-  });
+test("allows an active, verified manager with matching claims and profile", () => {
+  assert.equal(canReceiveNotification({
+    ...activeEmployee,
+    role: "manager",
+    profileRole: "manager"
+  }), true);
+});
 
-  it("rejects disabled or unverified Auth accounts", () => {
-    expect(canReceiveNotification({ ...activeEmployee, disabled: true })).toBe(false);
-    expect(canReceiveNotification({ ...activeEmployee, emailVerified: false })).toBe(false);
-  });
+test("rejects disabled or unverified Auth accounts", () => {
+  assert.equal(canReceiveNotification({ ...activeEmployee, disabled: true }), false);
+  assert.equal(canReceiveNotification({ ...activeEmployee, emailVerified: false }), false);
+});
 
-  it("rejects missing, inactive or mismatched employee profiles", () => {
-    expect(canReceiveNotification({ ...activeEmployee, profileExists: false })).toBe(false);
-    expect(canReceiveNotification({ ...activeEmployee, profileActive: false })).toBe(false);
-    expect(canReceiveNotification({ ...activeEmployee, profileCompanyId: "other-company" })).toBe(false);
-    expect(canReceiveNotification({ ...activeEmployee, profileRole: "manager" })).toBe(false);
-  });
+test("rejects missing, inactive or mismatched employee profiles", () => {
+  assert.equal(canReceiveNotification({ ...activeEmployee, profileExists: false }), false);
+  assert.equal(canReceiveNotification({ ...activeEmployee, profileActive: false }), false);
+  assert.equal(canReceiveNotification({ ...activeEmployee, profileCompanyId: "other-company" }), false);
+  assert.equal(canReceiveNotification({ ...activeEmployee, profileRole: "manager" }), false);
+});
 
-  it("rejects admin, unknown roles and missing company claims", () => {
-    expect(canReceiveNotification({ ...activeEmployee, role: "admin", profileRole: "admin" })).toBe(false);
-    expect(canReceiveNotification({ ...activeEmployee, role: "unknown" })).toBe(false);
-    expect(canReceiveNotification({ ...activeEmployee, companyId: "" })).toBe(false);
-  });
+test("rejects admin, unknown roles and missing company claims", () => {
+  assert.equal(canReceiveNotification({ ...activeEmployee, role: "admin", profileRole: "admin" }), false);
+  assert.equal(canReceiveNotification({ ...activeEmployee, role: "unknown" }), false);
+  assert.equal(canReceiveNotification({ ...activeEmployee, companyId: "" }), false);
 });
