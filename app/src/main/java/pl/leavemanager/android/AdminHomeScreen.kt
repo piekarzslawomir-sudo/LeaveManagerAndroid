@@ -62,6 +62,7 @@ fun AdminHomeScreen(email: String, onLogout: () -> Unit) {
     var directoryLoadError by remember { mutableStateOf<String?>(null) }
 
     fun loadEmployees(cursor: String? = null) {
+        val previousDirectoryError = directoryLoadError
         // A refresh invalidates any older page request. Its late callback must
         // never append stale employees or replace the refreshed directory.
         if (cursor == null) {
