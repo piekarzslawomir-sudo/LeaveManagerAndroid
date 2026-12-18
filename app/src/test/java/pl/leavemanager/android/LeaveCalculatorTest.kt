@@ -49,6 +49,20 @@ class LeaveCalculatorTest {
     }
 
     @Test
+    fun christmasEveIsOnlyAStatutoryHolidayFrom2025() {
+        assertTrue(!PolishPublicHolidays.forYear(2024).contains(LocalDate.parse("2024-12-24")))
+        assertTrue(PolishPublicHolidays.forYear(2025).contains(LocalDate.parse("2025-12-24")))
+        assertEquals(
+            1,
+            LeaveCalculator.countWorkingDays(LocalDate.parse("2024-12-24"), LocalDate.parse("2024-12-24"))
+        )
+        assertEquals(
+            0,
+            LeaveCalculator.countWorkingDays(LocalDate.parse("2025-12-24"), LocalDate.parse("2025-12-24"))
+        )
+    }
+
+    @Test
     fun excludesMayFirst() {
         assertEquals(
             0,
