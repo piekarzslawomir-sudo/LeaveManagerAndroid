@@ -419,8 +419,23 @@ fun AdminHomeScreen(email: String, onLogout: () -> Unit) {
             } else if (employees.isEmpty()) {
                 Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) { Text("Brak przypisanych pracowników.") }
             } else if (filteredEmployees.isEmpty()) {
-                Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
+                Column(
+                    Modifier.fillMaxWidth().weight(1f),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.Center
+                ) {
                     Text("Brak pracowników spełniających wybrane kryteria.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    if (employeeNextCursor != null) {
+                        Spacer(Modifier.height(12.dp))
+                        OutlinedButton(
+                            onClick = { loadEmployees(employeeNextCursor) },
+                            enabled = !loadingMoreEmployees,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            if (loadingMoreEmployees) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
+                            else Text("Załaduj kolejnych pracowników")
+                        }
+                    }
                 }
             } else {
                 LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
