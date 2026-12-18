@@ -201,6 +201,25 @@ test("Firebase emulator end-to-end employee, manager and admin workflow", async 
   }));
   assert.equal(concurrentRequestRejected.status, "rejected");
 
+  // Competing manager decisions must be atomic: approval and rejection cannot
+  // both win, and the balance must change only when approval wins.
+  const decisionRaceRequest = resultOf(await callFunction("submitLeaveRequest", employee2.idToken, {
+    startDate: "2027-07-12", endDate: "2027-07-13", note: "Test równoczesnych decyzji"
+  }));
+  const decisionRace = await Promise.all([
+    callFunction("approveLeaveRequest", managerToken, { requestId: decisionRaceRequest.requestId }),
+    callFunction("rejectLeaveRequest", managerToken, { requestId: decisionRaceRequest.requestId })
+  ]);
+  assert.equal(decisionRace.filter((item) => item.status === 200).length, 1);
+  assert.equal(decisionRace.filter((item) =>
+    item.status === 400 && item.body.error?.status === "FAILED_PRECONDITION"
+  ).length, 1);
+  const employee2AfterDecisionRace = resultOf(await callFunction("getMyLeaveData", employee2.idToken));
+  const decidedRaceRequest = employee2AfterDecisionRace.requests.find((item) => item.id === decisionRaceRequest.requestId);
+  assert.ok(decidedRaceRequest);
+  assert.ok(["approved", "rejected"].includes(decidedRaceRequest.status));
+  assert.equal(employee2AfterDecisionRace.balance.usedDays, decidedRaceRequest.status === "approved" ? 2 : 0);
+
   const employeeCalendarDenied = await callFunction("getTeamLeaveCalendar", employeeToken, { month: "2027-01" });
   assert.equal(employeeCalendarDenied.status, 403);
   assert.equal(employeeCalendarDenied.body.error?.status, "PERMISSION_DENIED");
