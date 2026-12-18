@@ -365,6 +365,11 @@ test("Firebase emulator end-to-end employee, manager and admin workflow", async 
     date: "2027-06-11", name: "Dzień testowy"
   }));
   assert.equal(savedHoliday.status, "saved");
+  const holidayOnlyLeave = await callFunction("submitLeaveRequest", employee2.idToken, {
+    startDate: "2027-06-11", endDate: "2027-06-11", note: "Dzień ustawiony jako święto firmowe"
+  });
+  assert.equal(holidayOnlyLeave.status, 400);
+  assert.equal(holidayOnlyLeave.body.error?.status, "INVALID_ARGUMENT");
   const deletedHoliday = resultOf(await callFunction("deleteCompanyHoliday", adminToken, { id: savedHoliday.id }));
   assert.equal(deletedHoliday.status, "deleted");
 
