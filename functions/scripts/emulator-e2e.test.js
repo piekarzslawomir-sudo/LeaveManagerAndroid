@@ -624,4 +624,25 @@ test("Firebase emulator end-to-end employee, manager and admin workflow", async 
   });
   assert.equal(reactivateWithoutActiveManager.status, 400);
   assert.equal(reactivateWithoutActiveManager.body.error?.status, "FAILED_PRECONDITION");
+
+  // Callable authorization must also reject a live Auth role whose Firestore
+  // profile has drifted. Firestore Emulator's owner token simulates a trusted
+  // out-of-band write that can occur during administrative recovery.
+  const mismatchedRoleProfile = await firestoreRequest(
+    "PATCH",
+    `employees/${outsider.uid}?updateMask.fieldPaths=role`,
+    "owner",
+    { fields: { role: { stringValue: "manager" } } }
+  );
+  assert.equal(mismatchedRoleProfile.status, 200);
+  const mismatchedRoleCallable = await callFunction("getMyLeaveData", outsider.idToken);
+  assert.equal(mismatchedRoleCallable.status, 403);
+  assert.equal(mismatchedRoleCallable.body.error?.status, "PERMISSION_DENIED");
+  const restoredRoleProfile = await firestoreRequest(
+    "PATCH",
+    `employees/${outsider.uid}?updateMask.fieldPaths=role`,
+    "owner",
+    { fields: { role: { stringValue: "employee" } } }
+  );
+  assert.equal(restoredRoleProfile.status, 200);
 });
