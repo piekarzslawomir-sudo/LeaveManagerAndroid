@@ -59,11 +59,13 @@ fun AdminHomeScreen(email: String, onLogout: () -> Unit) {
     var roleFilter by remember { mutableStateOf("all") }
     var activeFilter by remember { mutableStateOf("all") }
     var directoryLoadGeneration by remember { mutableIntStateOf(0) }
+    var directoryLoadError by remember { mutableStateOf<String?>(null) }
 
     fun loadEmployees(cursor: String? = null) {
         // A refresh invalidates any older page request. Its late callback must
         // never append stale employees or replace the refreshed directory.
         if (cursor == null) {
+            directoryLoadError = null
             directoryLoadGeneration++
             loading = true
             loadingMoreEmployees = false
@@ -119,6 +121,7 @@ fun AdminHomeScreen(email: String, onLogout: () -> Unit) {
                 employees = if (cursor == null) pageEmployees else
                     (employees + pageEmployees).distinctBy { it.uid }
                 employeeNextCursor = root?.get("nextCursor") as? String
+                directoryLoadError = null
                 loading = false
                 loadingMoreEmployees = false
             }
@@ -126,7 +129,8 @@ fun AdminHomeScreen(email: String, onLogout: () -> Unit) {
                 if (requestGeneration != directoryLoadGeneration) return@addOnFailureListener
                 loading = false
                 loadingMoreEmployees = false
-                message = error.localizedMessage ?: "Nie udało się pobrać pracowników."
+                directoryLoadError = error.localizedMessage ?: "Nie udało się pobrać pracowników."
+                message = directoryLoadError.orEmpty()
                 messageIsError = true
             }
     }
@@ -416,10 +420,10 @@ fun AdminHomeScreen(email: String, onLogout: () -> Unit) {
             Spacer(Modifier.height(8.dp))
             if (loading) {
                 Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
-            } else if (employees.isEmpty() && messageIsError) {
+            } else if (employees.isEmpty() && directoryLoadError != null) {
                 Column(Modifier.fillMaxWidth().weight(1f), horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.Center) {
-                    Text("Nie udało się załadować katalogu pracowników.", color = MaterialTheme.colorScheme.error)
+                    Text("Nie udało się załadować katalogu pracowników: ${directoryLoadError.orEmpty()}", color = MaterialTheme.colorScheme.error)
                     Spacer(Modifier.height(8.dp))
                     OutlinedButton(onClick = { loadEmployees() }, enabled = !loading) { Text("Spróbuj ponownie") }
                 }
