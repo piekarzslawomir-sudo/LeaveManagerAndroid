@@ -134,8 +134,8 @@ async function requireUser(request: CallableRequest<unknown>): Promise<UserConte
   if (role !== "admin") {
     const employee = await db.collection("employees").doc(request.auth.uid).get();
     if (!employee.exists || employee.data()?.companyId !== companyId ||
-        employee.data()?.active !== true) {
-      throw new HttpsError("permission-denied", "Konto pracownika jest nieaktywne lub nie ma aktywnego profilu.");
+        employee.data()?.active !== true || employee.data()?.role !== role) {
+      throw new HttpsError("permission-denied", "Konto pracownika jest nieaktywne lub dane profilu nie zgadzają się z uprawnieniami logowania.");
     }
   }
 
