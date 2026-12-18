@@ -2,30 +2,26 @@ rules_version = '2';
 
 service cloud.firestore {
   match /databases/{database}/documents {
+    // The Android app reads all business data through authenticated callable
+    // functions. Direct client Firestore access is intentionally limited to
+    // employee and manager sessions, whose live profile is checked below.
+    // Admin operations use the Admin SDK inside Cloud Functions so a disabled
+    // administrator's still-valid ID token cannot retain direct database access.
     function signedIn() {
       return request.auth != null
         && request.auth.token.email_verified == true
         && request.auth.token.companyId is string
         && request.auth.token.companyId.size() > 0
-        && (
-          request.auth.token.role == 'admin'
-          || (
-            request.auth.token.role in ['employee', 'manager']
-            && exists(/databases/$(database)/documents/employees/$(request.auth.uid))
-            && get(/databases/$(database)/documents/employees/$(request.auth.uid)).data.companyId == request.auth.token.companyId
-            && get(/databases/$(database)/documents/employees/$(request.auth.uid)).data.active == true
-            // A stale ID token must not preserve access after a role change.
-            && get(/databases/$(database)/documents/employees/$(request.auth.uid)).data.role == request.auth.token.role
-          )
-        );
+        && request.auth.token.role in ['employee', 'manager']
+        && exists(/databases/$(database)/documents/employees/$(request.auth.uid))
+        && get(/databases/$(database)/documents/employees/$(request.auth.uid)).data.companyId == request.auth.token.companyId
+        && get(/databases/$(database)/documents/employees/$(request.auth.uid)).data.active == true
+        // A stale ID token must not preserve access after a role change.
+        && get(/databases/$(database)/documents/employees/$(request.auth.uid)).data.role == request.auth.token.role;
     }
 
     function sameCompany(companyId) {
       return signedIn() && request.auth.token.companyId == companyId;
-    }
-
-    function isAdmin() {
-      return signedIn() && request.auth.token.role == 'admin';
     }
 
     function isManager() {
@@ -37,7 +33,6 @@ service cloud.firestore {
       return sameCompany(employee.companyId)
         && (
           request.auth.uid == employeeUid
-          || isAdmin()
           || (isManager() && employee.managerUid == request.auth.uid)
         );
     }
@@ -51,7 +46,6 @@ service cloud.firestore {
       allow read: if sameCompany(resource.data.companyId)
         && (
           request.auth.uid == employeeUid
-          || isAdmin()
           || (isManager() && resource.data.managerUid == request.auth.uid)
         );
       allow write: if false;
@@ -66,7 +60,6 @@ service cloud.firestore {
       allow read: if sameCompany(resource.data.companyId)
         && (
           resource.data.employeeUid == request.auth.uid
-          || isAdmin()
           || (isManager() && canReadEmployee(resource.data.employeeUid))
         );
       // Requests, approvals and rejections must go through trusted Cloud Functions.
@@ -84,10 +77,9 @@ service cloud.firestore {
       allow write: if false;
     }
 
+    // Audit data is available only through the admin-only callable API.
     match /auditLogs/{logId} {
-      allow read: if isAdmin()
-        && sameCompany(resource.data.companyId);
-      allow write: if false;
+      allow read, write: if false;
     }
 
     match /{document=**} {
