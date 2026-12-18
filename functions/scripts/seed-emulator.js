@@ -27,7 +27,7 @@ const accounts = [
   { key: "employee1", email: "pracownik1@leavemanager.test", name: "Anna Testowa", role: "employee", department: "Produkcja", managerKey: "manager" },
   { key: "employee2", email: "pracownik2@leavemanager.test", name: "Jan Testowy", role: "employee", department: "Produkcja", managerKey: "manager" },
   { key: "outsider", email: "pracownik-inna-firma@leavemanager.test", name: "Piotr Inna Firma", role: "employee", department: "Administracja", companyId: "other-company" },
-  { key: "unverified", email: "niezweryfikowany@leavemanager.test", name: "Użytkownik Niezweryfikowany", role: "employee", department: "Produkcja", managerKey: "manager", emailVerified: false }
+  { key: "unverified", email: "niezweryfikowany@leavemanager.test", name: "Użytkownik Niezweryfikowany", role: "employee", department: "Produkcja", emailVerified: false }
 ];
 
 async function getOrCreateAccount(account) {
