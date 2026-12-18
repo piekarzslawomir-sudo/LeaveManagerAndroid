@@ -453,6 +453,38 @@ test("Firebase emulator end-to-end employee, manager and admin workflow", async 
   assert.equal(adminPromotion.status, 400);
   assert.equal(adminPromotion.body.error?.status, "INVALID_ARGUMENT");
 
+  // A role change must invalidate an already-issued ID token for direct
+  // Firestore access, not only for callable Cloud Functions.
+  const employeePromotedToManager = resultOf(await callFunction("saveEmployeeProfile", adminToken, {
+    uid: employee2.uid, displayName: "Jan Testowy", department: "Produkcja",
+    managerUid: "", role: "manager", annualLimit: 26
+  }));
+  assert.equal(employeePromotedToManager.status, "saved");
+  assert.equal(
+    (await firestoreRequest("GET", `employees/${employee2.uid}`, employee2.idToken)).status,
+    403,
+    "The old employee token must not read the profile after promotion to manager"
+  );
+  const staleEmployeeCallable = await callFunction("getMyLeaveData", employee2.idToken);
+  assert.equal(staleEmployeeCallable.status, 403);
+  assert.equal(staleEmployeeCallable.body.error?.status, "PERMISSION_DENIED");
+
+  const promotedManagerSession = await signIn("pracownik2@leavemanager.test");
+  assert.equal(
+    (await firestoreRequest("GET", `employees/${employee2.uid}`, promotedManagerSession.idToken)).status,
+    200
+  );
+  const managerDemotedToEmployee = resultOf(await callFunction("saveEmployeeProfile", adminToken, {
+    uid: employee2.uid, displayName: "Jan Testowy", department: "Produkcja",
+    managerUid: manager.uid, role: "employee", annualLimit: 26
+  }));
+  assert.equal(managerDemotedToEmployee.status, "saved");
+  assert.equal(
+    (await firestoreRequest("GET", `employees/${employee2.uid}`, promotedManagerSession.idToken)).status,
+    403,
+    "The old manager token must not read the profile after demotion to employee"
+  );
+
   // Admin operations must not cross company boundaries, even when a valid Auth UID is supplied.
   const crossCompanyProfileEdit = await callFunction("saveEmployeeProfile", adminToken, {
     uid: outsider.uid, displayName: "Próba przejęcia", department: "Produkcja",
