@@ -2,6 +2,7 @@ package pl.leavemanager.android
 
 import com.google.android.gms.tasks.Task
 import com.google.android.gms.tasks.Tasks
+import com.google.android.gms.tasks.TaskCompletionSource
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.functions.FirebaseFunctions
 import com.google.firebase.functions.HttpsCallableResult
@@ -72,35 +73,46 @@ internal object FcmTokenLifecycle {
             return null
         }
 
-        // Keep the UID blocked while creating the callable, but never invoke
-        // Firebase while holding the lifecycle monitor.
-        val registration = try {
-            FirebaseFunctions.getInstance("europe-west1")
-                .getHttpsCallable("registerFcmToken")
-                .call(mapOf("token" to token))
-        } catch (error: Exception) {
-            endLogout(uid)
-            android.util.Log.w(
-                "LeaveManager",
-                "Nie udało się rozpocząć przywracania tokenu FCM.",
-                error
-            )
-            return null
-        }
-
+        // Reserve a pending slot before calling Firebase so another logout
+        // cannot miss this restoration while taking its pending-registration snapshot.
+        val completion = TaskCompletionSource<HttpsCallableResult>()
         synchronized(lock) {
-            pendingRegistrations.getOrPut(uid) { mutableSetOf() }.add(registration)
+            pendingRegistrations.getOrPut(uid) { mutableSetOf() }.add(completion.task)
         }
-        registration.addOnCompleteListener {
+        completion.task.addOnCompleteListener {
             synchronized(lock) {
                 pendingRegistrations[uid]?.let { pending ->
-                    pending.remove(registration)
+                    pending.remove(completion.task)
                     if (pending.isEmpty()) pendingRegistrations.remove(uid)
                 }
                 loggingOut.remove(uid)
             }
         }
-        return registration
+
+        // Firebase work runs outside the lifecycle monitor; the reserved task
+        // keeps the UID's registration lifecycle serialized until it completes.
+        try {
+            FirebaseFunctions.getInstance("europe-west1")
+                .getHttpsCallable("registerFcmToken")
+                .call(mapOf("token" to token))
+                .addOnCompleteListener { result ->
+                    if (result.isSuccessful) {
+                        completion.trySetResult(result.result)
+                    } else {
+                        completion.trySetException(
+                            result.exception ?: IllegalStateException("Nie udało się przywrócić tokenu FCM.")
+                        )
+                    }
+                }
+        } catch (error: Exception) {
+            completion.trySetException(error)
+            android.util.Log.w(
+                "LeaveManager",
+                "Nie udało się rozpocząć przywracania tokenu FCM.",
+                error
+            )
+        }
+        return completion.task
     }
 
     fun awaitPendingRegistrations(uid: String): Task<Void> {
