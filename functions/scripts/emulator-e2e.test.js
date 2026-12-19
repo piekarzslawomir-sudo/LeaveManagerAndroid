@@ -234,6 +234,44 @@ test("Firebase emulator end-to-end employee, manager and admin workflow", async 
   assert.ok(["approved", "rejected"].includes(decidedRaceRequest.status));
   assert.equal(employee2AfterDecisionRace.balance.usedDays, decidedRaceRequest.status === "approved" ? 2 : 0);
 
+  // Two distinct pending requests may compete for the same remaining balance.
+  // With only two days available, exactly one two-day approval may succeed.
+  const employee2UsedBeforeBalanceRace = employee2AfterDecisionRace.balance.usedDays;
+  const balanceRaceRequests = await Promise.all([
+    callFunction("submitLeaveRequest", employee2.idToken, {
+      startDate: "2027-08-02", endDate: "2027-08-03", note: "Pierwszy wniosek w teście salda"
+    }),
+    callFunction("submitLeaveRequest", employee2.idToken, {
+      startDate: "2027-08-09", endDate: "2027-08-10", note: "Drugi wniosek w teście salda"
+    })
+  ]);
+  assert.equal(balanceRaceRequests.filter((item) => item.status === 200).length, 2,
+    "Both non-overlapping requests should be submitted");
+  const constrainedBalance = await firestoreRequest(
+    "PATCH",
+    `leaveBalances/${employee2.uid}?updateMask.fieldPaths=availableDays`,
+    "owner",
+    { fields: { availableDays: { integerValue: "2" } } }
+  );
+  assert.equal(constrainedBalance.status, 200,
+    `Could not constrain emulator balance for race test: ${JSON.stringify(constrainedBalance.body)}`);
+  const competingApprovals = await Promise.all(balanceRaceRequests.map((item) =>
+    callFunction("approveLeaveRequest", managerToken, { requestId: item.body.result.requestId })
+  ));
+  assert.equal(competingApprovals.filter((item) => item.status === 200).length, 1,
+    "Only one two-day request may consume a two-day balance");
+  assert.equal(competingApprovals.filter((item) =>
+    item.status === 400 && item.body.error?.status === "FAILED_PRECONDITION"
+  ).length, 1, "The competing approval must fail after the balance is consumed");
+  const employee2AfterBalanceRace = resultOf(await callFunction("getMyLeaveData", employee2.idToken));
+  const balanceRaceStates = balanceRaceRequests.map((item) =>
+    employee2AfterBalanceRace.requests.find((request) => request.id === item.body.result.requestId)?.status
+  );
+  assert.equal(balanceRaceStates.filter((status) => status === "approved").length, 1);
+  assert.equal(balanceRaceStates.filter((status) => status === "pending").length, 1);
+  assert.equal(employee2AfterBalanceRace.balance.availableDays, 0);
+  assert.equal(employee2AfterBalanceRace.balance.usedDays, employee2UsedBeforeBalanceRace + 2);
+
   const employeeCalendarDenied = await callFunction("getTeamLeaveCalendar", employeeToken, { month: "2027-01" });
   assert.equal(employeeCalendarDenied.status, 403);
   assert.equal(employeeCalendarDenied.body.error?.status, "PERMISSION_DENIED");
