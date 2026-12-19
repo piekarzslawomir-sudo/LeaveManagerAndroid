@@ -104,7 +104,7 @@ fun LeaveManagerApp() {
         val sessionUid = auth.currentUser?.uid
         if (sessionUid != null) FcmTokenLifecycle.beginLogout(sessionUid)
         val handler = android.os.Handler(android.os.Looper.getMainLooper())
-        val finished = java.util.concurrent.atomic.AtomicBoolean(false)
+        val completionGate = LogoutCompletionGate()
         lateinit var timeout: Runnable
         val completeLogout = {
             handler.removeCallbacks(timeout)
@@ -124,7 +124,7 @@ fun LeaveManagerApp() {
             }
         }
         val finishLogout = {
-            if (finished.compareAndSet(false, true)) completeLogout()
+            if (completionGate.tryClaimCompletion()) completeLogout()
         }
         timeout = Runnable {
             if (finished.compareAndSet(false, true)) {
@@ -148,7 +148,7 @@ fun LeaveManagerApp() {
             .addOnSuccessListener { token ->
                 // The timeout may have abandoned this attempt. Do not start a
                 // late unregister after the UI has already reported failure.
-                if (finished.get()) return@addOnSuccessListener
+                if (completionGate.isCompleted()) return@addOnSuccessListener
                 // A delayed token callback must not unregister a newer account's device.
                 if (auth.currentUser?.uid != sessionUid || token.isBlank()) {
                     FcmTokenLifecycle.awaitPendingRegistrations(sessionUid)
