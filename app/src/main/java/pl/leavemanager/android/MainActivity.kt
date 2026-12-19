@@ -153,8 +153,23 @@ fun LeaveManagerApp() {
                     FcmTokenLifecycle.awaitPendingRegistrations(sessionUid)
                         .addOnCompleteListener { finishLogout() }
                 } else {
-                    FcmTokenLifecycle.unregisterAfterPending(sessionUid, token)
-                        .addOnCompleteListener { finishLogout() }
+                    val unregisterTask = FcmTokenLifecycle.unregisterAfterPending(sessionUid, token)
+                    unregisterTask.addOnCompleteListener {
+                        // If the UI timeout won the race, the callable may still
+                        // have removed this token. Keep the session alive and
+                        // restore registration before reopening the lifecycle.
+                        if (finished.get() && auth.currentUser?.uid == sessionUid) {
+                            FcmTokenLifecycle.restoreAfterAbortedLogout(sessionUid, token)
+                                ?.addOnFailureListener { error ->
+                                    android.util.Log.w(
+                                        "LeaveManager",
+                                        "Nie udało się przywrócić tokenu FCM po przerwanym wylogowaniu.",
+                                        error
+                                    )
+                                }
+                        }
+                    }
+                    unregisterTask.addOnCompleteListener { finishLogout() }
                 }
             }
             .addOnFailureListener {
