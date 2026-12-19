@@ -271,6 +271,14 @@ test("Firebase emulator end-to-end employee, manager and admin workflow", async 
   assert.equal(balanceRaceStates.filter((status) => status === "pending").length, 1);
   assert.equal(employee2AfterBalanceRace.balance.availableDays, 0);
   assert.equal(employee2AfterBalanceRace.balance.usedDays, employee2UsedBeforeBalanceRace + 2);
+  const stillPendingBalanceRace = balanceRaceRequests.find((item) =>
+    employee2AfterBalanceRace.requests.find((request) => request.id === item.body.result.requestId)?.status === "pending"
+  );
+  assert.ok(stillPendingBalanceRace, "The request that lost the balance race should remain pending");
+  const cleanedBalanceRaceRequest = resultOf(await callFunction("rejectLeaveRequest", managerToken, {
+    requestId: stillPendingBalanceRace.body.result.requestId
+  }));
+  assert.equal(cleanedBalanceRaceRequest.status, "rejected");
 
   const employeeCalendarDenied = await callFunction("getTeamLeaveCalendar", employeeToken, { month: "2027-01" });
   assert.equal(employeeCalendarDenied.status, 403);
