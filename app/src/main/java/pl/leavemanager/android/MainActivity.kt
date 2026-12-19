@@ -98,7 +98,9 @@ fun LeaveManagerApp() {
     var messageIsError by remember { mutableStateOf(false) }
 
     fun performLogout() {
-        // Logout must never depend indefinitely on FCM/network availability.
+        // Keep the authenticated session alive until the server-side token
+        // removal has completed. Signing out on timeout would make a delayed
+        // callable unauthenticated and could leave a stale token on the server.
         val sessionUid = auth.currentUser?.uid
         if (sessionUid != null) FcmTokenLifecycle.beginLogout(sessionUid)
         val handler = android.os.Handler(android.os.Looper.getMainLooper())
@@ -123,7 +125,17 @@ fun LeaveManagerApp() {
                 }
             }
         }
-        timeout = Runnable { finishLogout() }
+        timeout = Runnable {
+            if (finished.compareAndSet(false, true)) {
+                // Abort rather than sign out: pending callable work still needs
+                // the current Firebase Auth session to remove the token.
+                if (sessionUid != null) FcmTokenLifecycle.endLogout(sessionUid)
+                if (auth.currentUser?.uid == sessionUid) {
+                    message = "Nie udało się bezpiecznie zakończyć wylogowania (brak odpowiedzi Firebase). Spróbuj ponownie."
+                    roleError = null
+                }
+            }
+        }
         handler.postDelayed(timeout, 8_000L)
 
         if (sessionUid == null) {
