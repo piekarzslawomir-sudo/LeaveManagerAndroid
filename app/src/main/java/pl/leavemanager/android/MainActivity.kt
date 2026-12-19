@@ -106,24 +106,25 @@ fun LeaveManagerApp() {
         val handler = android.os.Handler(android.os.Looper.getMainLooper())
         val finished = java.util.concurrent.atomic.AtomicBoolean(false)
         lateinit var timeout: Runnable
-        val finishLogout = {
-            if (finished.compareAndSet(false, true)) {
-                handler.removeCallbacks(timeout)
-                // A delayed callback must neither sign out nor clear the UI for
-                // a newer session that was started after this logout began.
-                val stillOwnsSession = auth.currentUser?.uid == sessionUid
-                if (sessionUid != null && stillOwnsSession) {
-                    auth.signOut()
-                }
-                if (sessionUid != null) FcmTokenLifecycle.endLogout(sessionUid)
-                if (stillOwnsSession) {
-                    signedInEmail = null
-                    signedInRole = null
-                    roleError = null
-                    password = ""
-                    message = ""
-                }
+        val completeLogout = {
+            handler.removeCallbacks(timeout)
+            // A delayed callback must neither sign out nor clear the UI for
+            // a newer session that was started after this logout began.
+            val stillOwnsSession = auth.currentUser?.uid == sessionUid
+            if (sessionUid != null && stillOwnsSession) {
+                auth.signOut()
             }
+            if (sessionUid != null) FcmTokenLifecycle.endLogout(sessionUid)
+            if (stillOwnsSession) {
+                signedInEmail = null
+                signedInRole = null
+                roleError = null
+                password = ""
+                message = ""
+            }
+        }
+        val finishLogout = {
+            if (finished.compareAndSet(false, true)) completeLogout()
         }
         timeout = Runnable {
             if (finished.compareAndSet(false, true)) {
@@ -155,10 +156,13 @@ fun LeaveManagerApp() {
                 } else {
                     val unregisterTask = FcmTokenLifecycle.unregisterAfterPending(sessionUid, token)
                     unregisterTask.addOnCompleteListener {
-                        // If the UI timeout won the race, the callable may still
-                        // have removed this token. Keep the session alive and
-                        // restore registration before reopening the lifecycle.
-                        if (finished.get() && auth.currentUser?.uid == sessionUid) {
+                        // Atomically decide whether this callback or the UI
+                        // timeout owns completion. If timeout already won, the
+                        // server may have removed the token while the session
+                        // stayed active, so restore it before reopening FCM.
+                        if (finished.compareAndSet(false, true)) {
+                            completeLogout()
+                        } else if (auth.currentUser?.uid == sessionUid) {
                             FcmTokenLifecycle.restoreAfterAbortedLogout(sessionUid, token)
                                 ?.addOnFailureListener { error ->
                                     android.util.Log.w(
@@ -169,7 +173,6 @@ fun LeaveManagerApp() {
                                 }
                         }
                     }
-                    unregisterTask.addOnCompleteListener { finishLogout() }
                 }
             }
             .addOnFailureListener {
