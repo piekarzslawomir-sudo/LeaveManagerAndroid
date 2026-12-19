@@ -636,44 +636,46 @@ test("Firebase emulator end-to-end employee, manager and admin workflow", async 
   const newManagerPendingQueue = resultOf(await callFunction("getPendingLeaveRequests", manager2.idToken));
   assert.ok(!newManagerPendingQueue.requests.some((item) => item.id === reassignmentPending.requestId));
   assert.ok(newManagerRequests.requests.some((item) => item.id === reassignmentPending.requestId));
-  // Reassigned employees' historical records must not create empty pages for
-  // the former manager when older requests still belong to their current team.
-  const formerManagerVisiblePage = resultOf(await callFunction("getManagerLeaveRequests", managerToken, {
-    status: "all", limit: 1
-  }));
+  // Reassigned employees' historical records must not create empty pages
+  // for the former manager. Walk the complete one-item page sequence rather
+  // than assuming these three records are the only visible records in the fixture.
+  const balanceRaceWinner = balanceRaceRequests.find((item) =>
+    employee2AfterBalanceRace.requests.find((request) =>
+      request.id === item.body.result.requestId
+    )?.status === "approved"
+  );
+  assert.ok(balanceRaceWinner, "The balance race should leave one approved historical request");
   const visibleHistoricalRequestIds = [
     concurrentWinner.body.result.requestId,
     decisionRaceRequest.requestId,
-    balanceRaceRequests.find((item) =>
-      employee2AfterBalanceRace.requests.find((request) =>
-        request.id === item.body.result.requestId
-      )?.status === "approved"
-    ).body.result.requestId
+    balanceRaceWinner.body.result.requestId
   ];
-  const formerManagerVisibleIds = [formerManagerVisiblePage.requests[0]?.id];
-  assert.equal(formerManagerVisiblePage.requests.length, 1);
-  assert.ok(visibleHistoricalRequestIds.includes(formerManagerVisiblePage.requests[0].id),
-    "The former manager page should contain a visible historical request from the still-assigned employee");
-  assert.equal(formerManagerVisiblePage.hasMore, true);
-  assert.ok(formerManagerVisiblePage.nextCursor);
-  const formerManagerVisibleSecondPage = resultOf(await callFunction("getManagerLeaveRequests", managerToken, {
-    status: "all", limit: 1, cursor: formerManagerVisiblePage.nextCursor
+  const formerManagerVisibleIds = [];
+  let visiblePage = resultOf(await callFunction("getManagerLeaveRequests", managerToken, {
+    status: "all", limit: 1
   }));
-  assert.equal(formerManagerVisibleSecondPage.requests.length, 1);
-  formerManagerVisibleIds.push(formerManagerVisibleSecondPage.requests[0].id);
-  assert.ok(visibleHistoricalRequestIds.includes(formerManagerVisibleSecondPage.requests[0].id));
-  assert.notEqual(formerManagerVisibleSecondPage.requests[0].id, formerManagerVisiblePage.requests[0].id);
-  assert.equal(formerManagerVisibleSecondPage.hasMore, true);
-  const formerManagerVisibleThirdPage = resultOf(await callFunction("getManagerLeaveRequests", managerToken, {
-    status: "all", limit: 1, cursor: formerManagerVisibleSecondPage.nextCursor
-  }));
-  assert.equal(formerManagerVisibleThirdPage.requests.length, 1);
-  formerManagerVisibleIds.push(formerManagerVisibleThirdPage.requests[0].id);
-  assert.ok(visibleHistoricalRequestIds.includes(formerManagerVisibleThirdPage.requests[0].id));
-  assert.equal(new Set(formerManagerVisibleIds).size, 3);
-  assert.equal(formerManagerVisibleThirdPage.hasMore, false);
-  assert.equal(formerManagerVisibleSecondPage.hasMore, false);
-  assert.equal(formerManagerVisibleSecondPage.nextCursor, null);
+  let pageCount = 0;
+  while (true) {
+    assert.equal(visiblePage.requests.length, 1, "Each non-empty page should contain one visible request");
+    const visibleId = visiblePage.requests[0].id;
+    assert.ok(!formerManagerVisibleIds.includes(visibleId), "Manager pagination must not repeat a request");
+    formerManagerVisibleIds.push(visibleId);
+    pageCount += 1;
+    assert.ok(pageCount <= 10, "Manager pagination should terminate within the bounded fixture");
+    if (!visiblePage.hasMore) {
+      assert.equal(visiblePage.nextCursor, null);
+      break;
+    }
+    assert.ok(visiblePage.nextCursor, "A page with more results must provide a cursor");
+    const nextPage = resultOf(await callFunction("getManagerLeaveRequests", managerToken, {
+      status: "all", limit: 1, cursor: visiblePage.nextCursor
+    }));
+    visiblePage = nextPage;
+  }
+  for (const requestId of visibleHistoricalRequestIds) {
+    assert.ok(formerManagerVisibleIds.includes(requestId),
+      "The former manager should retain historical visibility for employees still assigned to that manager");
+  }
 
   // Moving the last report away must serialize with manager deactivation.
   // Once the manager is inactive, assigning a new report to that manager is rejected.
