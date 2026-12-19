@@ -145,6 +145,9 @@ fun LeaveManagerApp() {
 
         FirebaseMessaging.getInstance().token
             .addOnSuccessListener { token ->
+                // The timeout may have abandoned this attempt. Do not start a
+                // late unregister after the UI has already reported failure.
+                if (finished.get()) return@addOnSuccessListener
                 // A delayed token callback must not unregister a newer account's device.
                 if (auth.currentUser?.uid != sessionUid || token.isBlank()) {
                     FcmTokenLifecycle.awaitPendingRegistrations(sessionUid)
@@ -155,6 +158,7 @@ fun LeaveManagerApp() {
                 }
             }
             .addOnFailureListener {
+                if (finished.get()) return@addOnFailureListener
                 FcmTokenLifecycle.awaitPendingRegistrations(sessionUid)
                     .addOnCompleteListener { finishLogout() }
             }
