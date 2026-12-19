@@ -41,22 +41,46 @@ class LogoutCompletionGateTest {
     }
 
     @Test
-    fun successfulUnregisterOwnsLogoutWhenItFinishesFirst() {
+    fun timeoutBeforeUnregisterReleasesLifecycleWithoutStartingUnregister() {
         val gate = LogoutCompletionGate()
+
+        assertEquals(LogoutTimeoutDecision.ABORT_BEFORE_UNREGISTER, gate.onTimeout())
+        assertFalse(gate.tryStartUnregister())
+        assertEquals(LogoutTimeoutDecision.ALREADY_COMPLETED, gate.onTimeout())
+    }
+
+    @Test
+    fun timeoutAfterUnregisterStartsKeepsLifecycleBlockedUntilCompensation() {
+        val gate = LogoutCompletionGate()
+        assertTrue(gate.tryStartUnregister())
+
+        assertEquals(LogoutTimeoutDecision.WAIT_FOR_UNREGISTER, gate.onTimeout())
+        assertEquals(
+            UnregisterCompletionDecision.RESTORE_TOKEN,
+            gate.onUnregisterCompleted(successful = true)
+        )
+        assertEquals(
+            UnregisterCompletionDecision.RESTORE_TOKEN,
+            gate.onUnregisterCompleted(successful = false)
+        )
+    }
+
+    @Test
+    fun successfulUnregisterOwnsLogoutWhenItFinishesBeforeTimeout() {
+        val gate = LogoutCompletionGate()
+        assertTrue(gate.tryStartUnregister())
 
         assertEquals(
             UnregisterCompletionDecision.COMPLETE_LOGOUT,
             gate.onUnregisterCompleted(successful = true)
         )
-        assertEquals(
-            UnregisterCompletionDecision.RESTORE_TOKEN,
-            gate.onUnregisterCompleted(successful = true)
-        )
+        assertEquals(LogoutTimeoutDecision.ALREADY_COMPLETED, gate.onTimeout())
     }
 
     @Test
-    fun failedUnregisterKeepsSessionWhenItFinishesFirst() {
+    fun failedUnregisterKeepsSessionWhenItFinishesBeforeTimeout() {
         val gate = LogoutCompletionGate()
+        assertTrue(gate.tryStartUnregister())
 
         assertEquals(
             UnregisterCompletionDecision.KEEP_SESSION,
@@ -66,33 +90,24 @@ class LogoutCompletionGateTest {
     }
 
     @Test
-    fun lateUnregisterRestoresTokenRegardlessOfServerResultAfterTimeout() {
-        listOf(true, false).forEach { unregisterSucceeded ->
-            val gate = LogoutCompletionGate()
-            assertTrue(gate.tryClaimCompletion()) // timeout wins
-
-            assertEquals(
-                UnregisterCompletionDecision.RESTORE_TOKEN,
-                gate.onUnregisterCompleted(successful = unregisterSucceeded)
-            )
-        }
-    }
-
-    @Test
     fun completionCanBeClaimedOnceWhenTimeoutWinsBeforeFirebaseCallback() {
         val gate = LogoutCompletionGate()
 
-        assertTrue(gate.tryClaimCompletion()) // timeout
+        assertEquals(LogoutTimeoutDecision.ABORT_BEFORE_UNREGISTER, gate.onTimeout())
         assertTrue(gate.isCompleted())
-        assertFalse(gate.tryClaimCompletion()) // late Firebase callback
+        assertFalse(gate.tryClaimCompletion())
     }
 
     @Test
     fun completionCanBeClaimedOnceWhenFirebaseCallbackWinsBeforeTimeout() {
         val gate = LogoutCompletionGate()
+        assertTrue(gate.tryStartUnregister())
 
-        assertTrue(gate.tryClaimCompletion()) // unregister callback
+        assertEquals(
+            UnregisterCompletionDecision.COMPLETE_LOGOUT,
+            gate.onUnregisterCompleted(successful = true)
+        )
         assertTrue(gate.isCompleted())
-        assertFalse(gate.tryClaimCompletion()) // late timeout
+        assertEquals(LogoutTimeoutDecision.ALREADY_COMPLETED, gate.onTimeout())
     }
 }
