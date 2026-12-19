@@ -57,6 +57,37 @@ internal object FcmTokenLifecycle {
         }
     }
 
+    /**
+     * A logout can time out in the UI after unregister has already reached the
+     * server. If the same session is still active, restore its token before
+     * allowing normal registrations again. The backend register operation is
+     * idempotent for a UID/token pair.
+     */
+    fun restoreAfterAbortedLogout(uid: String, token: String): Task<HttpsCallableResult>? {
+        val task = synchronized(lock) {
+            if (token.isBlank() || FirebaseAuth.getInstance().currentUser?.uid != uid) {
+                loggingOut.remove(uid)
+                return null
+            }
+            FirebaseFunctions.getInstance("europe-west1")
+                .getHttpsCallable("registerFcmToken")
+                .call(mapOf("token" to token))
+                .also { registration ->
+                    pendingRegistrations.getOrPut(uid) { mutableSetOf() }.add(registration)
+                    registration.addOnCompleteListener {
+                        synchronized(lock) {
+                            pendingRegistrations[uid]?.let { pending ->
+                                pending.remove(registration)
+                                if (pending.isEmpty()) pendingRegistrations.remove(uid)
+                            }
+                            loggingOut.remove(uid)
+                        }
+                    }
+                }
+        }
+        return task
+    }
+
     fun awaitPendingRegistrations(uid: String): Task<Void> {
         val pending = synchronized(lock) {
             pendingRegistrations[uid]?.toList().orEmpty()
