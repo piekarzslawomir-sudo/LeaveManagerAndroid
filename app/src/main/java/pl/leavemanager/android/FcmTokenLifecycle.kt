@@ -65,20 +65,20 @@ internal object FcmTokenLifecycle {
      * idempotent for a UID/token pair.
      */
     fun restoreAfterAbortedLogout(uid: String, token: String): Task<HttpsCallableResult>? {
-        val canRestore = synchronized(lock) {
-            token.isNotBlank() && FirebaseAuth.getInstance().currentUser?.uid == uid
-        }
-        if (!canRestore) {
-            endLogout(uid)
-            return null
-        }
-
-        // Reserve a pending slot before calling Firebase so another logout
-        // cannot miss this restoration while taking its pending-registration snapshot.
         val completion = TaskCompletionSource<HttpsCallableResult>()
-        synchronized(lock) {
-            pendingRegistrations.getOrPut(uid) { mutableSetOf() }.add(completion.task)
+        val reserved = synchronized(lock) {
+            if (token.isBlank() || FirebaseAuth.getInstance().currentUser?.uid != uid) {
+                loggingOut.remove(uid)
+                false
+            } else {
+                // Reserve atomically with the session check. A concurrent
+                // logout cannot miss this restoration in its pending snapshot.
+                pendingRegistrations.getOrPut(uid) { mutableSetOf() }.add(completion.task)
+                true
+            }
         }
+        if (!reserved) return null
+
         completion.task.addOnCompleteListener {
             synchronized(lock) {
                 pendingRegistrations[uid]?.let { pending ->
@@ -89,8 +89,8 @@ internal object FcmTokenLifecycle {
             }
         }
 
-        // Firebase work runs outside the lifecycle monitor; the reserved task
-        // keeps the UID's registration lifecycle serialized until it completes.
+        // Firebase work runs outside the lifecycle monitor. The reserved task
+        // keeps registrations blocked until the restoration has completed.
         try {
             FirebaseFunctions.getInstance("europe-west1")
                 .getHttpsCallable("registerFcmToken")
@@ -114,7 +114,6 @@ internal object FcmTokenLifecycle {
         }
         return completion.task
     }
-
     fun awaitPendingRegistrations(uid: String): Task<Void> {
         val pending = synchronized(lock) {
             pendingRegistrations[uid]?.toList().orEmpty()
