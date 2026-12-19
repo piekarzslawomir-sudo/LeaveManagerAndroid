@@ -155,12 +155,23 @@ fun LeaveManagerApp() {
                         .addOnCompleteListener { finishLogout() }
                 } else {
                     val unregisterTask = FcmTokenLifecycle.unregisterAfterPending(sessionUid, token)
-                    unregisterTask.addOnCompleteListener {
+                    unregisterTask.addOnCompleteListener { result ->
+                        // Never sign out if the server could not confirm token
+                        // removal. Keep the session alive so the user can retry.
+                        if (!result.isSuccessful && completionGate.tryClaimCompletion()) {
+                            FcmTokenLifecycle.endLogout(sessionUid)
+                            if (auth.currentUser?.uid == sessionUid) {
+                                message = "Nie udało się wyrejestrować powiadomień. Pozostałeś zalogowany — spróbuj ponownie."
+                                roleError = null
+                            }
+                            return@addOnCompleteListener
+                        }
+
                         // Atomically decide whether this callback or the UI
                         // timeout owns completion. If timeout already won, the
                         // server may have removed the token while the session
                         // stayed active, so restore it before reopening FCM.
-                        if (completionGate.tryClaimCompletion()) {
+                        if (result.isSuccessful && completionGate.tryClaimCompletion()) {
                             completeLogout()
                         } else if (auth.currentUser?.uid == sessionUid) {
                             FcmTokenLifecycle.restoreAfterAbortedLogout(sessionUid, token)
