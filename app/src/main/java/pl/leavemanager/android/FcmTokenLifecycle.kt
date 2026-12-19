@@ -64,28 +64,43 @@ internal object FcmTokenLifecycle {
      * idempotent for a UID/token pair.
      */
     fun restoreAfterAbortedLogout(uid: String, token: String): Task<HttpsCallableResult>? {
-        val task = synchronized(lock) {
-            if (token.isBlank() || FirebaseAuth.getInstance().currentUser?.uid != uid) {
-                loggingOut.remove(uid)
-                return null
-            }
+        val canRestore = synchronized(lock) {
+            token.isNotBlank() && FirebaseAuth.getInstance().currentUser?.uid == uid
+        }
+        if (!canRestore) {
+            endLogout(uid)
+            return null
+        }
+
+        // Keep the UID blocked while creating the callable, but never invoke
+        // Firebase while holding the lifecycle monitor.
+        val registration = try {
             FirebaseFunctions.getInstance("europe-west1")
                 .getHttpsCallable("registerFcmToken")
                 .call(mapOf("token" to token))
-                .also { registration ->
-                    pendingRegistrations.getOrPut(uid) { mutableSetOf() }.add(registration)
-                    registration.addOnCompleteListener {
-                        synchronized(lock) {
-                            pendingRegistrations[uid]?.let { pending ->
-                                pending.remove(registration)
-                                if (pending.isEmpty()) pendingRegistrations.remove(uid)
-                            }
-                            loggingOut.remove(uid)
-                        }
-                    }
-                }
+        } catch (error: Exception) {
+            endLogout(uid)
+            android.util.Log.w(
+                "LeaveManager",
+                "Nie udało się rozpocząć przywracania tokenu FCM.",
+                error
+            )
+            return null
         }
-        return task
+
+        synchronized(lock) {
+            pendingRegistrations.getOrPut(uid) { mutableSetOf() }.add(registration)
+        }
+        registration.addOnCompleteListener {
+            synchronized(lock) {
+                pendingRegistrations[uid]?.let { pending ->
+                    pending.remove(registration)
+                    if (pending.isEmpty()) pendingRegistrations.remove(uid)
+                }
+                loggingOut.remove(uid)
+            }
+        }
+        return registration
     }
 
     fun awaitPendingRegistrations(uid: String): Task<Void> {
