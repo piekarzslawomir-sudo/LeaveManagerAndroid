@@ -127,14 +127,23 @@ fun LeaveManagerApp() {
             if (completionGate.tryClaimCompletion()) completeLogout()
         }
         timeout = Runnable {
-            if (completionGate.tryClaimCompletion()) {
-                // Abort rather than sign out: pending callable work still needs
-                // the current Firebase Auth session to remove the token.
-                if (sessionUid != null) FcmTokenLifecycle.endLogout(sessionUid)
-                if (auth.currentUser?.uid == sessionUid) {
-                    message = "Nie udało się bezpiecznie zakończyć wylogowania (brak odpowiedzi Firebase). Spróbuj ponownie."
-                    roleError = null
+            when (completionGate.onTimeout()) {
+                LogoutTimeoutDecision.ABORT_BEFORE_UNREGISTER -> {
+                    if (sessionUid != null) FcmTokenLifecycle.endLogout(sessionUid)
+                    if (auth.currentUser?.uid == sessionUid) {
+                        message = "Nie udało się bezpiecznie zakończyć wylogowania (brak odpowiedzi Firebase). Spróbuj ponownie."
+                        roleError = null
+                    }
                 }
+                LogoutTimeoutDecision.WAIT_FOR_UNREGISTER -> {
+                    // Keep registrations blocked until the in-flight unregister
+                    // callback restores the token or confirms a terminal result.
+                    if (auth.currentUser?.uid == sessionUid) {
+                        message = "Wylogowanie trwa dłużej niż oczekiwano. Sesja pozostaje aktywna do zakończenia synchronizacji powiadomień."
+                        roleError = null
+                    }
+                }
+                LogoutTimeoutDecision.ALREADY_COMPLETED -> Unit
             }
         }
         handler.postDelayed(timeout, 8_000L)
@@ -154,6 +163,9 @@ fun LeaveManagerApp() {
                     FcmTokenLifecycle.awaitPendingRegistrations(sessionUid)
                         .addOnCompleteListener { finishLogout() }
                 } else {
+                    // This transition is atomic with timeout handling. If the
+                    // timeout already won, do not start a late unregister.
+                    if (!completionGate.tryStartUnregister()) return@addOnSuccessListener
                     val unregisterTask = FcmTokenLifecycle.unregisterAfterPending(sessionUid, token)
                     unregisterTask.addOnCompleteListener { result ->
                         when (completionGate.onUnregisterCompleted(result.isSuccessful)) {
@@ -178,6 +190,8 @@ fun LeaveManagerApp() {
                                                 error
                                             )
                                         }
+                                } else {
+                                    FcmTokenLifecycle.endLogout(sessionUid)
                                 }
                             }
                         }
