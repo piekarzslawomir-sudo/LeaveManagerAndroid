@@ -127,7 +127,7 @@ fun LeaveManagerApp() {
             if (completionGate.tryClaimCompletion()) completeLogout()
         }
         timeout = Runnable {
-            if (finished.compareAndSet(false, true)) {
+            if (completionGate.tryClaimCompletion()) {
                 // Abort rather than sign out: pending callable work still needs
                 // the current Firebase Auth session to remove the token.
                 if (sessionUid != null) FcmTokenLifecycle.endLogout(sessionUid)
@@ -160,7 +160,7 @@ fun LeaveManagerApp() {
                         // timeout owns completion. If timeout already won, the
                         // server may have removed the token while the session
                         // stayed active, so restore it before reopening FCM.
-                        if (finished.compareAndSet(false, true)) {
+                        if (completionGate.tryClaimCompletion()) {
                             completeLogout()
                         } else if (auth.currentUser?.uid == sessionUid) {
                             FcmTokenLifecycle.restoreAfterAbortedLogout(sessionUid, token)
@@ -176,7 +176,7 @@ fun LeaveManagerApp() {
                 }
             }
             .addOnFailureListener {
-                if (finished.get()) return@addOnFailureListener
+                if (completionGate.isCompleted()) return@addOnFailureListener
                 FcmTokenLifecycle.awaitPendingRegistrations(sessionUid)
                     .addOnCompleteListener { finishLogout() }
             }
