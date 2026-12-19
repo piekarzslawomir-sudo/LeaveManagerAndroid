@@ -156,32 +156,30 @@ fun LeaveManagerApp() {
                 } else {
                     val unregisterTask = FcmTokenLifecycle.unregisterAfterPending(sessionUid, token)
                     unregisterTask.addOnCompleteListener { result ->
-                        // Never sign out if the server could not confirm token
-                        // removal. Keep the session alive so the user can retry.
-                        if (!result.isSuccessful && completionGate.tryClaimCompletion()) {
-                            FcmTokenLifecycle.endLogout(sessionUid)
-                            if (auth.currentUser?.uid == sessionUid) {
-                                message = "Nie udało się wyrejestrować powiadomień. Pozostałeś zalogowany — spróbuj ponownie."
-                                roleError = null
-                            }
-                            return@addOnCompleteListener
-                        }
-
-                        // Atomically decide whether this callback or the UI
-                        // timeout owns completion. If timeout already won, the
-                        // server may have removed the token while the session
-                        // stayed active, so restore it before reopening FCM.
-                        if (result.isSuccessful && completionGate.tryClaimCompletion()) {
-                            completeLogout()
-                        } else if (auth.currentUser?.uid == sessionUid) {
-                            FcmTokenLifecycle.restoreAfterAbortedLogout(sessionUid, token)
-                                ?.addOnFailureListener { error ->
-                                    android.util.Log.w(
-                                        "LeaveManager",
-                                        "Nie udało się przywrócić tokenu FCM po przerwanym wylogowaniu.",
-                                        error
-                                    )
+                        when (completionGate.onUnregisterCompleted(result.isSuccessful)) {
+                            UnregisterCompletionDecision.COMPLETE_LOGOUT -> completeLogout()
+                            UnregisterCompletionDecision.KEEP_SESSION -> {
+                                FcmTokenLifecycle.endLogout(sessionUid)
+                                if (auth.currentUser?.uid == sessionUid) {
+                                    message = "Nie udało się wyrejestrować powiadomień. Pozostałeś zalogowany — spróbuj ponownie."
+                                    roleError = null
                                 }
+                            }
+                            UnregisterCompletionDecision.RESTORE_TOKEN -> {
+                                // The timeout already won while unregister was
+                                // in flight. Restore idempotently before FCM
+                                // registration is allowed again.
+                                if (auth.currentUser?.uid == sessionUid) {
+                                    FcmTokenLifecycle.restoreAfterAbortedLogout(sessionUid, token)
+                                        ?.addOnFailureListener { error ->
+                                            android.util.Log.w(
+                                                "LeaveManager",
+                                                "Nie udało się przywrócić tokenu FCM po przerwanym wylogowaniu.",
+                                                error
+                                            )
+                                        }
+                                }
+                            }
                         }
                     }
                 }
