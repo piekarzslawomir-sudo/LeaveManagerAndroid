@@ -641,23 +641,37 @@ test("Firebase emulator end-to-end employee, manager and admin workflow", async 
   const formerManagerVisiblePage = resultOf(await callFunction("getManagerLeaveRequests", managerToken, {
     status: "all", limit: 1
   }));
-  assert.equal(formerManagerVisiblePage.requests.length, 1);
-  assert.ok([
+  const visibleHistoricalRequestIds = [
     concurrentWinner.body.result.requestId,
-    decisionRaceRequest.requestId
-  ].includes(formerManagerVisiblePage.requests[0].id),
-  "The former manager page should contain a visible historical request from the still-assigned employee");
+    decisionRaceRequest.requestId,
+    balanceRaceRequests.find((item) =>
+      employee2AfterBalanceRace.requests.find((request) =>
+        request.id === item.body.result.requestId
+      )?.status === "approved"
+    ).body.result.requestId
+  ];
+  const formerManagerVisibleIds = [formerManagerVisiblePage.requests[0]?.id];
+  assert.equal(formerManagerVisiblePage.requests.length, 1);
+  assert.ok(visibleHistoricalRequestIds.includes(formerManagerVisiblePage.requests[0].id),
+    "The former manager page should contain a visible historical request from the still-assigned employee");
   assert.equal(formerManagerVisiblePage.hasMore, true);
   assert.ok(formerManagerVisiblePage.nextCursor);
   const formerManagerVisibleSecondPage = resultOf(await callFunction("getManagerLeaveRequests", managerToken, {
     status: "all", limit: 1, cursor: formerManagerVisiblePage.nextCursor
   }));
   assert.equal(formerManagerVisibleSecondPage.requests.length, 1);
-  assert.ok([
-    concurrentWinner.body.result.requestId,
-    decisionRaceRequest.requestId
-  ].includes(formerManagerVisibleSecondPage.requests[0].id));
+  formerManagerVisibleIds.push(formerManagerVisibleSecondPage.requests[0].id);
+  assert.ok(visibleHistoricalRequestIds.includes(formerManagerVisibleSecondPage.requests[0].id));
   assert.notEqual(formerManagerVisibleSecondPage.requests[0].id, formerManagerVisiblePage.requests[0].id);
+  assert.equal(formerManagerVisibleSecondPage.hasMore, true);
+  const formerManagerVisibleThirdPage = resultOf(await callFunction("getManagerLeaveRequests", managerToken, {
+    status: "all", limit: 1, cursor: formerManagerVisibleSecondPage.nextCursor
+  }));
+  assert.equal(formerManagerVisibleThirdPage.requests.length, 1);
+  formerManagerVisibleIds.push(formerManagerVisibleThirdPage.requests[0].id);
+  assert.ok(visibleHistoricalRequestIds.includes(formerManagerVisibleThirdPage.requests[0].id));
+  assert.equal(new Set(formerManagerVisibleIds).size, 3);
+  assert.equal(formerManagerVisibleThirdPage.hasMore, false);
   assert.equal(formerManagerVisibleSecondPage.hasMore, false);
   assert.equal(formerManagerVisibleSecondPage.nextCursor, null);
 
