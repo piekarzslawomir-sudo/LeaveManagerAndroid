@@ -54,6 +54,26 @@ function resultOf(response) {
   return response.body.result;
 }
 
+function dateOffset(offset) {
+  const parts = new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Europe/Warsaw", year: "numeric", month: "2-digit", day: "2-digit"
+  }).formatToParts(new Date());
+  const today = `${parts.find((part) => part.type === "year").value}-${parts.find((part) => part.type === "month").value}-${parts.find((part) => part.type === "day").value}`;
+  const date = new Date(`${today}T00:00:00.000Z`);
+  date.setUTCDate(date.getUTCDate() + offset);
+  return date.toISOString().slice(0, 10);
+}
+
+function monthBounds(monthDate) {
+  const [year, month] = monthDate.slice(0, 7).split("-").map(Number);
+  const lastDay = new Date(Date.UTC(year, month, 0)).getUTCDate();
+  return {
+    month: `${year}-${String(month).padStart(2, "0")}`,
+    start: `${year}-${String(month).padStart(2, "0")}-01`,
+    end: `${year}-${String(month).padStart(2, "0")}-${String(lastDay).padStart(2, "0")}`
+  };
+}
+
 async function readHolidayRevision(companyId) {
   const lockId = `${encodeURIComponent(companyId)}_holidays`;
   const response = await firestoreRequest("GET", `companyLocks/${lockId}`, "owner");
@@ -115,7 +135,7 @@ test("Firebase emulator end-to-end employee, manager and admin workflow", async 
   assert.equal(unverifiedData.status, 400);
   assert.equal(unverifiedData.body.error?.status, "FAILED_PRECONDITION");
   const unverifiedSubmission = await callFunction("submitLeaveRequest", unverified.idToken, {
-    startDate: "2027-01-25", endDate: "2027-01-26", note: "Konto bez weryfikacji"
+    startDate: dateOffset(5), endDate: dateOffset(6), note: "Konto bez weryfikacji"
   });
   assert.equal(unverifiedSubmission.status, 400);
   assert.equal(unverifiedSubmission.body.error?.status, "FAILED_PRECONDITION");
@@ -161,15 +181,6 @@ test("Firebase emulator end-to-end employee, manager and admin workflow", async 
 
   // Date validation must reject impossible dates, past dates, reversed ranges
   // and requests longer than the documented 367-calendar-day maximum.
-  const warsawParts = new Intl.DateTimeFormat("en-CA", {
-    timeZone: "Europe/Warsaw", year: "numeric", month: "2-digit", day: "2-digit"
-  }).formatToParts(new Date());
-  const warsawToday = `${warsawParts.find((part) => part.type === "year").value}-${warsawParts.find((part) => part.type === "month").value}-${warsawParts.find((part) => part.type === "day").value}`;
-  const dateOffset = (offset) => {
-    const date = new Date(`${warsawToday}T00:00:00.000Z`);
-    date.setUTCDate(date.getUTCDate() + offset);
-    return date.toISOString().slice(0, 10);
-  };
   const impossibleDate = await callFunction("submitLeaveRequest", employeeToken, {
     startDate: "2027-02-29", endDate: "2027-03-01", note: "Nieistniejąca data"
   });
@@ -192,8 +203,8 @@ test("Firebase emulator end-to-end employee, manager and admin workflow", async 
   assert.equal(excessiveRange.body.error?.status, "INVALID_ARGUMENT");
 
   const submitted = resultOf(await callFunction("submitLeaveRequest", employeeToken, {
-    startDate: "2027-01-18",
-    endDate: "2027-01-19",
+    startDate: dateOffset(20),
+    endDate: dateOffset(21),
     note: "Test integracyjny emulatora"
   }));
   assert.equal(submitted.status, "pending");
@@ -231,7 +242,7 @@ test("Firebase emulator end-to-end employee, manager and admin workflow", async 
 
   // Concurrent overlapping submissions for one employee must be serialized.
   // Exactly one request may be created even when both transactions start together.
-  const concurrentRange = { startDate: "2027-04-12", endDate: "2027-04-13", note: "Równoległy test nakładania" };
+  const concurrentRange = { startDate: dateOffset(90), endDate: dateOffset(91), note: "Równoległy test nakładania" };
   const concurrentSubmissions = await Promise.all([
     callFunction("submitLeaveRequest", employee2.idToken, concurrentRange),
     callFunction("submitLeaveRequest", employee2.idToken, concurrentRange)
@@ -250,7 +261,7 @@ test("Firebase emulator end-to-end employee, manager and admin workflow", async 
   // Competing manager decisions must be atomic: approval and rejection cannot
   // both win, and the balance must change only when approval wins.
   const decisionRaceRequest = resultOf(await callFunction("submitLeaveRequest", employee2.idToken, {
-    startDate: "2027-07-12", endDate: "2027-07-13", note: "Test równoczesnych decyzji"
+    startDate: dateOffset(120), endDate: dateOffset(121), note: "Test równoczesnych decyzji"
   }));
   const decisionRace = await Promise.all([
     callFunction("approveLeaveRequest", managerToken, { requestId: decisionRaceRequest.requestId }),
@@ -271,10 +282,10 @@ test("Firebase emulator end-to-end employee, manager and admin workflow", async 
   const employee2UsedBeforeBalanceRace = employee2AfterDecisionRace.balance.usedDays;
   const balanceRaceRequests = await Promise.all([
     callFunction("submitLeaveRequest", employee2.idToken, {
-      startDate: "2027-08-02", endDate: "2027-08-03", note: "Pierwszy wniosek w teście salda"
+      startDate: dateOffset(150), endDate: dateOffset(151), note: "Pierwszy wniosek w teście salda"
     }),
     callFunction("submitLeaveRequest", employee2.idToken, {
-      startDate: "2027-08-09", endDate: "2027-08-10", note: "Drugi wniosek w teście salda"
+      startDate: dateOffset(157), endDate: dateOffset(158), note: "Drugi wniosek w teście salda"
     })
   ]);
   assert.equal(balanceRaceRequests.filter((item) => item.status === 200).length, 2,
@@ -312,19 +323,20 @@ test("Firebase emulator end-to-end employee, manager and admin workflow", async 
   }));
   assert.equal(cleanedBalanceRaceRequest.status, "rejected");
 
-  const employeeCalendarDenied = await callFunction("getTeamLeaveCalendar", employeeToken, { month: "2027-01" });
+  const seededCalendar = monthBounds(dateOffset(2));
+  const employeeCalendarDenied = await callFunction("getTeamLeaveCalendar", employeeToken, { month: seededCalendar.month });
   assert.equal(employeeCalendarDenied.status, 403);
   assert.equal(employeeCalendarDenied.body.error?.status, "PERMISSION_DENIED");
   const invalidCalendarMonth = await callFunction("getTeamLeaveCalendar", managerToken, { month: "2027-13" });
   assert.equal(invalidCalendarMonth.status, 400);
   assert.equal(invalidCalendarMonth.body.error?.status, "INVALID_ARGUMENT");
-  const managerCalendarBefore = resultOf(await callFunction("getTeamLeaveCalendar", managerToken, { month: "2027-01" }));
-  assert.equal(managerCalendarBefore.monthStart, "2027-01-01");
-  assert.equal(managerCalendarBefore.monthEnd, "2027-01-31");
+  const managerCalendarBefore = resultOf(await callFunction("getTeamLeaveCalendar", managerToken, { month: seededCalendar.month }));
+  assert.equal(managerCalendarBefore.monthStart, seededCalendar.start);
+  assert.equal(managerCalendarBefore.monthEnd, seededCalendar.end);
   assert.ok(managerCalendarBefore.absences.some((item) =>
     item.id === "demo-pending-request" && item.employeeName === "Anna Testowa" && item.status === "pending"
   ));
-  const adminCalendar = resultOf(await callFunction("getTeamLeaveCalendar", adminToken, { month: "2027-01" }));
+  const adminCalendar = resultOf(await callFunction("getTeamLeaveCalendar", adminToken, { month: seededCalendar.month }));
   assert.ok(adminCalendar.absences.some((item) => item.id === "demo-pending-request"));
 
   const managerQueueAfter = resultOf(await callFunction("getPendingLeaveRequests", managerToken));
@@ -366,7 +378,7 @@ test("Firebase emulator end-to-end employee, manager and admin workflow", async 
   const managerPendingAfterApproval = resultOf(await callFunction("getManagerLeaveRequests", managerToken, { status: "pending" }));
   assert.ok(!managerPendingAfterApproval.requests.some((item) => item.id === submitted.requestId));
 
-  const managerCalendarAfterApproval = resultOf(await callFunction("getTeamLeaveCalendar", managerToken, { month: "2027-01" }));
+  const managerCalendarAfterApproval = resultOf(await callFunction("getTeamLeaveCalendar", managerToken, { month: seededCalendar.month }));
   assert.ok(managerCalendarAfterApproval.absences.some((item) =>
     item.id === submitted.requestId && item.status === "approved" && item.employeeName === "Anna Testowa"
   ));
@@ -380,8 +392,8 @@ test("Firebase emulator end-to-end employee, manager and admin workflow", async 
 
   // An approved date range cannot be requested again.
   const overlapping = await callFunction("submitLeaveRequest", employeeToken, {
-    startDate: "2027-01-19",
-    endDate: "2027-01-20",
+    startDate: dateOffset(21),
+    endDate: dateOffset(22),
     note: "Test nakładania terminów"
   });
   assert.equal(overlapping.status, 409);
@@ -389,8 +401,8 @@ test("Firebase emulator end-to-end employee, manager and admin workflow", async 
 
   // A request requiring 25 working days must fail after the balance falls to 24.
   const insufficientBalance = await callFunction("submitLeaveRequest", employeeToken, {
-    startDate: "2027-02-01",
-    endDate: "2027-03-05",
+    startDate: dateOffset(180),
+    endDate: dateOffset(212),
     note: "Test niewystarczającego salda"
   });
   assert.equal(insufficientBalance.status, 400);
@@ -505,18 +517,18 @@ test("Firebase emulator end-to-end employee, manager and admin workflow", async 
 
   const initialHolidayRevision = await readHolidayRevision("demo-company");
   const savedHoliday = resultOf(await callFunction("saveCompanyHoliday", adminToken, {
-    date: "2027-06-11", name: "Dzień testowy"
+    date: dateOffset(240), name: "Dzień testowy"
   }));
   assert.equal(savedHoliday.status, "saved");
   assert.equal(await readHolidayRevision("demo-company"), initialHolidayRevision + 1,
     "Creating a company holiday must advance the revision fence");
   const holidayOnlyLeave = await callFunction("submitLeaveRequest", employee2.idToken, {
-    startDate: "2027-06-11", endDate: "2027-06-11", note: "Dzień ustawiony jako święto firmowe"
+    startDate: dateOffset(240), endDate: dateOffset(240), note: "Dzień ustawiony jako święto firmowe"
   });
   assert.equal(holidayOnlyLeave.status, 400);
   assert.equal(holidayOnlyLeave.body.error?.status, "INVALID_ARGUMENT");
   const updatedHoliday = resultOf(await callFunction("saveCompanyHoliday", adminToken, {
-    date: "2027-06-11", name: "Zaktualizowany dzień testowy"
+    date: dateOffset(240), name: "Zaktualizowany dzień testowy"
   }));
   assert.equal(updatedHoliday.status, "saved");
   assert.equal(await readHolidayRevision("demo-company"), initialHolidayRevision + 2,
@@ -612,7 +624,7 @@ test("Firebase emulator end-to-end employee, manager and admin workflow", async 
 
   // An employee cannot be reassigned while a request is pending.
   const reassignmentPending = resultOf(await callFunction("submitLeaveRequest", employeeToken, {
-    startDate: "2027-05-10", endDate: "2027-05-11", note: "Wniosek oczekujący przy zmianie kierownika"
+    startDate: dateOffset(270), endDate: dateOffset(271), note: "Wniosek oczekujący przy zmianie kierownika"
   }));
   assert.equal(reassignmentPending.status, "pending");
   // The annual limit must cover both already-used days and all pending requests.

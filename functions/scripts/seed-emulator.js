@@ -20,6 +20,16 @@ const db = getFirestore();
 const companyId = "demo-company";
 const password = "TestOnly-2026!";
 
+function dateOffset(offset) {
+  const parts = new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Europe/Warsaw", year: "numeric", month: "2-digit", day: "2-digit"
+  }).formatToParts(new Date());
+  const today = `${parts.find((part) => part.type === "year").value}-${parts.find((part) => part.type === "month").value}-${parts.find((part) => part.type === "day").value}`;
+  const date = new Date(`${today}T00:00:00.000Z`);
+  date.setUTCDate(date.getUTCDate() + offset);
+  return date.toISOString().slice(0, 10);
+}
+
 const accounts = [
   { key: "admin", email: "admin@leavemanager.test", name: "Testowy Administrator", role: "admin", department: "", managerUid: "" },
   { key: "manager", email: "manager@leavemanager.test", name: "Testowy Kierownik", role: "manager", department: "Produkcja", managerUid: "" },
@@ -96,8 +106,8 @@ async function main() {
     companyId,
     employeeUid: users.employee1.uid,
     managerUid: users.manager.uid,
-    startDate: "2027-01-11",
-    endDate: "2027-01-12",
+    startDate: dateOffset(2),
+    endDate: dateOffset(3),
     workingDays: 2,
     note: "Przykładowy wniosek do testu panelu kierownika.",
     status: "pending",
