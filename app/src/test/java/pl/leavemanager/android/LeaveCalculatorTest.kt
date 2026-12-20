@@ -96,6 +96,26 @@ class LeaveCalculatorTest {
     }
 
     @Test
+    fun calculatesMovablePolishHolidaysFor2027() {
+        val holidays = PolishPublicHolidays.forYear(2027)
+        assertTrue(holidays.contains(LocalDate.parse("2027-03-28"))) // Wielkanoc
+        assertTrue(holidays.contains(LocalDate.parse("2027-03-29"))) // Poniedziałek Wielkanocny
+        assertTrue(holidays.contains(LocalDate.parse("2027-05-16"))) // Zielone Świątki
+        assertTrue(holidays.contains(LocalDate.parse("2027-05-27"))) // Boże Ciało
+        assertEquals(
+            0,
+            LeaveCalculator.countWorkingDays(LocalDate.parse("2027-05-27"), LocalDate.parse("2027-05-27"))
+        )
+    }
+
+    @Test
+    fun movableHolidayDatesAreCalculatedAcrossLeapAndCommonYears() {
+        assertTrue(PolishPublicHolidays.forYear(2024).contains(LocalDate.parse("2024-03-31")))
+        assertTrue(PolishPublicHolidays.forYear(2025).contains(LocalDate.parse("2025-04-20")))
+        assertTrue(PolishPublicHolidays.forYear(2026).contains(LocalDate.parse("2026-04-05")))
+    }
+
+    @Test
     fun detectsOverlappingInclusiveRanges() {
         assertTrue(
             LeaveCalculator.overlaps(
