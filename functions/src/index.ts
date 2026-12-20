@@ -14,6 +14,37 @@ setGlobalOptions({ region: "europe-west1", maxInstances: 10 });
 const db = getFirestore();
 const auth = getAuth();
 
+
+async function restoreCustomClaimsOrFail(uid: string, claims: Record<string, unknown>): Promise<void> {
+  try {
+    await auth.setCustomUserClaims(uid, claims);
+  } catch (rollbackError) {
+    console.error("Nie udało się przywrócić uprawnień Firebase Authentication po nieudanej edycji profilu.", {
+      uid,
+      rollbackError
+    });
+    throw new HttpsError(
+      "internal",
+      "Edycja profilu nie została zakończona i nie udało się przywrócić poprzednich uprawnień konta. Konto wymaga kontroli administratora."
+    );
+  }
+}
+
+async function restoreDisabledStateOrFail(uid: string, disabled: boolean): Promise<void> {
+  try {
+    await auth.updateUser(uid, { disabled });
+  } catch (rollbackError) {
+    console.error("Nie udało się przywrócić stanu konta Firebase Authentication po nieudanej zmianie aktywności.", {
+      uid,
+      rollbackError
+    });
+    throw new HttpsError(
+      "internal",
+      "Zmiana aktywności nie została zakończona i nie udało się przywrócić poprzedniego stanu konta. Konto wymaga kontroli administratora."
+    );
+  }
+}
+
 async function withEmployeeAdminLock<T>(uid: string, operation: () => Promise<T>): Promise<T> {
   const lockRef = db.collection("employeeAdminLocks").doc(encodeURIComponent(uid));
   const lockToken = randomUUID();
@@ -999,7 +1030,7 @@ export const saveEmployeeProfile = onCall(async (request) => {
       });
     });
   } catch (error) {
-    await auth.setCustomUserClaims(uid, oldClaims);
+    await restoreCustomClaimsOrFail(uid, oldClaims);
     throw error;
   }
 
@@ -1277,7 +1308,7 @@ export const setEmployeeActive = onCall(async (request) => {
       });
     });
   } catch (error) {
-    await auth.updateUser(uid, { disabled: previousDisabled });
+    await restoreDisabledStateOrFail(uid, previousDisabled);
     throw error;
   }
 
