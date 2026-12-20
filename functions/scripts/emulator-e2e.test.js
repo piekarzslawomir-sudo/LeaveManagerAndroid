@@ -324,6 +324,7 @@ test("Firebase emulator end-to-end employee, manager and admin workflow", async 
   assert.equal(cleanedBalanceRaceRequest.status, "rejected");
 
   const seededCalendar = monthBounds(dateOffset(2));
+  const submittedCalendar = monthBounds(dateOffset(20));
   const employeeCalendarDenied = await callFunction("getTeamLeaveCalendar", employeeToken, { month: seededCalendar.month });
   assert.equal(employeeCalendarDenied.status, 403);
   assert.equal(employeeCalendarDenied.body.error?.status, "PERMISSION_DENIED");
@@ -378,7 +379,7 @@ test("Firebase emulator end-to-end employee, manager and admin workflow", async 
   const managerPendingAfterApproval = resultOf(await callFunction("getManagerLeaveRequests", managerToken, { status: "pending" }));
   assert.ok(!managerPendingAfterApproval.requests.some((item) => item.id === submitted.requestId));
 
-  const managerCalendarAfterApproval = resultOf(await callFunction("getTeamLeaveCalendar", managerToken, { month: seededCalendar.month }));
+  const managerCalendarAfterApproval = resultOf(await callFunction("getTeamLeaveCalendar", managerToken, { month: submittedCalendar.month }));
   assert.ok(managerCalendarAfterApproval.absences.some((item) =>
     item.id === submitted.requestId && item.status === "approved" && item.employeeName === "Anna Testowa"
   ));
