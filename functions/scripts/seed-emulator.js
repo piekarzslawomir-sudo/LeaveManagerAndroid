@@ -63,28 +63,6 @@ const accounts = [
 ];
 
 
-function addCalendarDays(dateValue, days) {
-  const date = new Date(`${dateValue}T00:00:00.000Z`);
-  date.setUTCDate(date.getUTCDate() + days);
-  return date.toISOString().slice(0, 10);
-}
-
-function nextWorkday(dateValue) {
-  let date = addCalendarDays(dateValue, 1);
-  while ([0, 6].includes(new Date(`${date}T00:00:00.000Z`).getUTCDay())) {
-    date = addCalendarDays(date, 1);
-  }
-  return date;
-}
-
-function workdayOffset(offset) {
-  let date = dateOffset(offset);
-  while ([0, 6].includes(new Date(`${date}T00:00:00.000Z`).getUTCDay())) {
-    date = addCalendarDays(date, 1);
-  }
-  return date;
-}
-
 async function getOrCreateAccount(account) {
   let user;
   try {

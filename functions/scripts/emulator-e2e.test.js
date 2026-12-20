@@ -346,7 +346,7 @@ test("Firebase emulator end-to-end employee, manager and admin workflow", async 
   }));
   assert.equal(cleanedBalanceRaceRequest.status, "rejected");
 
-  const seededCalendar = monthBounds(dateOffset(2));
+  const seededCalendar = monthBounds(workdayOffset(2));
   const submittedCalendar = monthBounds(workdayOffset(20));
   const employeeCalendarDenied = await callFunction("getTeamLeaveCalendar", employeeToken, { month: seededCalendar.month });
   assert.equal(employeeCalendarDenied.status, 403);
