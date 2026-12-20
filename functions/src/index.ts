@@ -56,7 +56,9 @@ async function withEmployeeAdminLock<T>(uid: string, operation: () => Promise<T>
   await db.runTransaction(async (transaction) => {
     const lockSnapshot = await transaction.get(lockRef);
     const lockedAtMs = Number(lockSnapshot.data()?.lockedAtMs ?? 0);
-    if (lockSnapshot.exists && now - lockedAtMs < 120_000) {
+    const lockAgeMs = now - lockedAtMs;
+    if (lockSnapshot.exists && Number.isFinite(lockedAtMs) &&
+        lockedAtMs > 0 && lockAgeMs >= 0 && lockAgeMs < 120_000) {
       throw new HttpsError(
         "aborted",
         "To konto jest właśnie modyfikowane przez innego administratora. Spróbuj ponownie za chwilę."
@@ -68,12 +70,21 @@ async function withEmployeeAdminLock<T>(uid: string, operation: () => Promise<T>
   try {
     return await operation();
   } finally {
-    await db.runTransaction(async (transaction) => {
-      const lockSnapshot = await transaction.get(lockRef);
-      if (lockSnapshot.data()?.token === lockToken) {
-        transaction.delete(lockRef);
-      }
-    });
+    try {
+      await db.runTransaction(async (transaction) => {
+        const lockSnapshot = await transaction.get(lockRef);
+        if (lockSnapshot.data()?.token === lockToken) {
+          transaction.delete(lockRef);
+        }
+      });
+    } catch (releaseError) {
+      // The lease makes a failed cleanup recoverable. Do not mask the operation
+      // result (or its original error) with a secondary lock-release failure.
+      console.error("Nie udało się zwolnić blokady modyfikacji pracownika; blokada wygaśnie automatycznie.", {
+        uid,
+        releaseError
+      });
+    }
   }
 }
 

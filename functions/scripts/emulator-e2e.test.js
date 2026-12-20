@@ -671,6 +671,36 @@ test("Firebase emulator end-to-end employee, manager and admin workflow", async 
   const releasedEmployeeAdminLock = await firestoreRequest("DELETE", employeeAdminLockPath, "owner");
   assert.equal(releasedEmployeeAdminLock.status, 200);
 
+  // Expired leases must be recoverable after a terminated invocation. A future
+  // timestamp is also treated as stale rather than blocking the employee forever.
+  const expiredEmployeeAdminLock = await firestoreRequest("PATCH", employeeAdminLockPath, "owner", {
+    fields: {
+      token: { stringValue: "expired-emulator-lock" },
+      lockedAtMs: { integerValue: String(Date.now() - 120_001) }
+    }
+  });
+  assert.equal(expiredEmployeeAdminLock.status, 200);
+  const staleLockRecovery = resultOf(await callFunction("setEmployeeActive", adminToken, {
+    uid: employee2.uid, active: true
+  }));
+  assert.equal(staleLockRecovery.status, "unchanged");
+  const expiredLockAfterRecovery = await firestoreRequest("GET", employeeAdminLockPath, "owner");
+  assert.equal(expiredLockAfterRecovery.status, 404);
+
+  const futureDatedEmployeeAdminLock = await firestoreRequest("PATCH", employeeAdminLockPath, "owner", {
+    fields: {
+      token: { stringValue: "future-dated-emulator-lock" },
+      lockedAtMs: { integerValue: String(Date.now() + 300_000) }
+    }
+  });
+  assert.equal(futureDatedEmployeeAdminLock.status, 200);
+  const futureLockRecovery = resultOf(await callFunction("setEmployeeActive", adminToken, {
+    uid: employee2.uid, active: true
+  }));
+  assert.equal(futureLockRecovery.status, "unchanged");
+  const futureLockAfterRecovery = await firestoreRequest("GET", employeeAdminLockPath, "owner");
+  assert.equal(futureLockAfterRecovery.status, 404);
+
   // An employee cannot be reassigned while a request is pending.
   const reassignmentPending = resultOf(await callFunction("submitLeaveRequest", employeeToken, {
     startDate: workdayOffset(270), endDate: nextWorkday(workdayOffset(270)), note: "Wniosek oczekujący przy zmianie kierownika"
