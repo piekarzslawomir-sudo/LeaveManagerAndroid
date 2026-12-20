@@ -189,6 +189,11 @@ fun LeaveManagerApp() {
                                                 "Nie udało się przywrócić tokenu FCM po przerwanym wylogowaniu.",
                                                 error
                                             )
+                                            if (auth.currentUser?.uid == sessionUid) {
+                                                message = "Sesja pozostaje aktywna, ale nie udało się zsynchronizować powiadomień. Wyloguj się i zaloguj ponownie po przywróceniu połączenia."
+                                                messageIsError = true
+                                                roleError = null
+                                            }
                                         }
                                 } else {
                                     FcmTokenLifecycle.endLogout(sessionUid)

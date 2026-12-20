@@ -111,13 +111,17 @@ internal object FcmTokenLifecycle {
         }
         if (!reserved) return null
 
-        completion.task.addOnCompleteListener {
+        completion.task.addOnCompleteListener { result ->
             synchronized(lock) {
                 pendingRegistrations[uid]?.let { pending ->
                     pending.remove(completion.task)
                     if (pending.isEmpty()) pendingRegistrations.remove(uid)
                 }
-                loggingOut.remove(uid)
+                // A failed compensation means the server may still have no
+                // token for this active session. Keep registration blocked;
+                // otherwise a later unrelated registration could mask the
+                // incomplete recovery and leave notifications inconsistent.
+                if (result.isSuccessful) loggingOut.remove(uid)
             }
         }
 
