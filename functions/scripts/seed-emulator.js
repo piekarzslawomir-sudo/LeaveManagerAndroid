@@ -30,6 +30,28 @@ function dateOffset(offset) {
   return date.toISOString().slice(0, 10);
 }
 
+function addCalendarDays(dateValue, days) {
+  const date = new Date(`${dateValue}T00:00:00.000Z`);
+  date.setUTCDate(date.getUTCDate() + days);
+  return date.toISOString().slice(0, 10);
+}
+
+function nextWorkday(dateValue) {
+  let date = addCalendarDays(dateValue, 1);
+  while ([0, 6].includes(new Date(`${date}T00:00:00.000Z`).getUTCDay())) {
+    date = addCalendarDays(date, 1);
+  }
+  return date;
+}
+
+function workdayOffset(offset) {
+  let date = dateOffset(offset);
+  while ([0, 6].includes(new Date(`${date}T00:00:00.000Z`).getUTCDay())) {
+    date = addCalendarDays(date, 1);
+  }
+  return date;
+}
+
 const accounts = [
   { key: "admin", email: "admin@leavemanager.test", name: "Testowy Administrator", role: "admin", department: "", managerUid: "" },
   { key: "manager", email: "manager@leavemanager.test", name: "Testowy Kierownik", role: "manager", department: "Produkcja", managerUid: "" },
@@ -39,6 +61,29 @@ const accounts = [
   { key: "outsider", email: "pracownik-inna-firma@leavemanager.test", name: "Piotr Inna Firma", role: "employee", department: "Administracja", companyId: "other-company" },
   { key: "unverified", email: "niezweryfikowany@leavemanager.test", name: "Użytkownik Niezweryfikowany", role: "employee", department: "Produkcja", emailVerified: false }
 ];
+
+
+function addCalendarDays(dateValue, days) {
+  const date = new Date(`${dateValue}T00:00:00.000Z`);
+  date.setUTCDate(date.getUTCDate() + days);
+  return date.toISOString().slice(0, 10);
+}
+
+function nextWorkday(dateValue) {
+  let date = addCalendarDays(dateValue, 1);
+  while ([0, 6].includes(new Date(`${date}T00:00:00.000Z`).getUTCDay())) {
+    date = addCalendarDays(date, 1);
+  }
+  return date;
+}
+
+function workdayOffset(offset) {
+  let date = dateOffset(offset);
+  while ([0, 6].includes(new Date(`${date}T00:00:00.000Z`).getUTCDay())) {
+    date = addCalendarDays(date, 1);
+  }
+  return date;
+}
 
 async function getOrCreateAccount(account) {
   let user;
@@ -106,8 +151,8 @@ async function main() {
     companyId,
     employeeUid: users.employee1.uid,
     managerUid: users.manager.uid,
-    startDate: dateOffset(2),
-    endDate: dateOffset(3),
+    startDate: workdayOffset(2),
+    endDate: nextWorkday(workdayOffset(2)),
     workingDays: 2,
     note: "Przykładowy wniosek do testu panelu kierownika.",
     status: "pending",

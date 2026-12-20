@@ -64,6 +64,29 @@ function dateOffset(offset) {
   return date.toISOString().slice(0, 10);
 }
 
+
+function addCalendarDays(dateValue, days) {
+  const date = new Date(`${dateValue}T00:00:00.000Z`);
+  date.setUTCDate(date.getUTCDate() + days);
+  return date.toISOString().slice(0, 10);
+}
+
+function nextWorkday(dateValue) {
+  let date = addCalendarDays(dateValue, 1);
+  while ([0, 6].includes(new Date(`${date}T00:00:00.000Z`).getUTCDay())) {
+    date = addCalendarDays(date, 1);
+  }
+  return date;
+}
+
+function workdayOffset(offset) {
+  let date = dateOffset(offset);
+  while ([0, 6].includes(new Date(`${date}T00:00:00.000Z`).getUTCDay())) {
+    date = addCalendarDays(date, 1);
+  }
+  return date;
+}
+
 function monthBounds(monthDate) {
   const [year, month] = monthDate.slice(0, 7).split("-").map(Number);
   const lastDay = new Date(Date.UTC(year, month, 0)).getUTCDate();
@@ -135,7 +158,7 @@ test("Firebase emulator end-to-end employee, manager and admin workflow", async 
   assert.equal(unverifiedData.status, 400);
   assert.equal(unverifiedData.body.error?.status, "FAILED_PRECONDITION");
   const unverifiedSubmission = await callFunction("submitLeaveRequest", unverified.idToken, {
-    startDate: dateOffset(5), endDate: dateOffset(6), note: "Konto bez weryfikacji"
+    startDate: workdayOffset(5), endDate: nextWorkday(workdayOffset(5)), note: "Konto bez weryfikacji"
   });
   assert.equal(unverifiedSubmission.status, 400);
   assert.equal(unverifiedSubmission.body.error?.status, "FAILED_PRECONDITION");
@@ -203,8 +226,8 @@ test("Firebase emulator end-to-end employee, manager and admin workflow", async 
   assert.equal(excessiveRange.body.error?.status, "INVALID_ARGUMENT");
 
   const submitted = resultOf(await callFunction("submitLeaveRequest", employeeToken, {
-    startDate: dateOffset(20),
-    endDate: dateOffset(21),
+    startDate: workdayOffset(20),
+    endDate: nextWorkday(workdayOffset(20)),
     note: "Test integracyjny emulatora"
   }));
   assert.equal(submitted.status, "pending");
@@ -242,7 +265,7 @@ test("Firebase emulator end-to-end employee, manager and admin workflow", async 
 
   // Concurrent overlapping submissions for one employee must be serialized.
   // Exactly one request may be created even when both transactions start together.
-  const concurrentRange = { startDate: dateOffset(90), endDate: dateOffset(91), note: "Równoległy test nakładania" };
+  const concurrentRange = { startDate: workdayOffset(90), endDate: nextWorkday(workdayOffset(90)), note: "Równoległy test nakładania" };
   const concurrentSubmissions = await Promise.all([
     callFunction("submitLeaveRequest", employee2.idToken, concurrentRange),
     callFunction("submitLeaveRequest", employee2.idToken, concurrentRange)
@@ -261,7 +284,7 @@ test("Firebase emulator end-to-end employee, manager and admin workflow", async 
   // Competing manager decisions must be atomic: approval and rejection cannot
   // both win, and the balance must change only when approval wins.
   const decisionRaceRequest = resultOf(await callFunction("submitLeaveRequest", employee2.idToken, {
-    startDate: dateOffset(120), endDate: dateOffset(121), note: "Test równoczesnych decyzji"
+    startDate: workdayOffset(120), endDate: nextWorkday(workdayOffset(120)), note: "Test równoczesnych decyzji"
   }));
   const decisionRace = await Promise.all([
     callFunction("approveLeaveRequest", managerToken, { requestId: decisionRaceRequest.requestId }),
@@ -282,10 +305,10 @@ test("Firebase emulator end-to-end employee, manager and admin workflow", async 
   const employee2UsedBeforeBalanceRace = employee2AfterDecisionRace.balance.usedDays;
   const balanceRaceRequests = await Promise.all([
     callFunction("submitLeaveRequest", employee2.idToken, {
-      startDate: dateOffset(150), endDate: dateOffset(151), note: "Pierwszy wniosek w teście salda"
+      startDate: workdayOffset(150), endDate: nextWorkday(workdayOffset(150)), note: "Pierwszy wniosek w teście salda"
     }),
     callFunction("submitLeaveRequest", employee2.idToken, {
-      startDate: dateOffset(157), endDate: dateOffset(158), note: "Drugi wniosek w teście salda"
+      startDate: workdayOffset(157), endDate: nextWorkday(workdayOffset(157)), note: "Drugi wniosek w teście salda"
     })
   ]);
   assert.equal(balanceRaceRequests.filter((item) => item.status === 200).length, 2,
@@ -324,7 +347,7 @@ test("Firebase emulator end-to-end employee, manager and admin workflow", async 
   assert.equal(cleanedBalanceRaceRequest.status, "rejected");
 
   const seededCalendar = monthBounds(dateOffset(2));
-  const submittedCalendar = monthBounds(dateOffset(20));
+  const submittedCalendar = monthBounds(workdayOffset(20));
   const employeeCalendarDenied = await callFunction("getTeamLeaveCalendar", employeeToken, { month: seededCalendar.month });
   assert.equal(employeeCalendarDenied.status, 403);
   assert.equal(employeeCalendarDenied.body.error?.status, "PERMISSION_DENIED");
@@ -393,8 +416,8 @@ test("Firebase emulator end-to-end employee, manager and admin workflow", async 
 
   // An approved date range cannot be requested again.
   const overlapping = await callFunction("submitLeaveRequest", employeeToken, {
-    startDate: dateOffset(21),
-    endDate: dateOffset(22),
+    startDate: nextWorkday(workdayOffset(20)),
+    endDate: nextWorkday(nextWorkday(workdayOffset(20))),
     note: "Test nakładania terminów"
   });
   assert.equal(overlapping.status, 409);
@@ -402,8 +425,8 @@ test("Firebase emulator end-to-end employee, manager and admin workflow", async 
 
   // A request requiring 25 working days must fail after the balance falls to 24.
   const insufficientBalance = await callFunction("submitLeaveRequest", employeeToken, {
-    startDate: dateOffset(180),
-    endDate: dateOffset(212),
+    startDate: workdayOffset(180),
+    endDate: addCalendarDays(workdayOffset(180), 34),
     note: "Test niewystarczającego salda"
   });
   assert.equal(insufficientBalance.status, 400);
@@ -516,20 +539,21 @@ test("Firebase emulator end-to-end employee, manager and admin workflow", async 
   const deletedDepartment = resultOf(await callFunction("deleteDepartment", adminToken, { id: savedDepartment.id }));
   assert.equal(deletedDepartment.status, "deleted");
 
+  const holidayTestDate = workdayOffset(240);
   const initialHolidayRevision = await readHolidayRevision("demo-company");
   const savedHoliday = resultOf(await callFunction("saveCompanyHoliday", adminToken, {
-    date: dateOffset(240), name: "Dzień testowy"
+    date: holidayTestDate, name: "Dzień testowy"
   }));
   assert.equal(savedHoliday.status, "saved");
   assert.equal(await readHolidayRevision("demo-company"), initialHolidayRevision + 1,
     "Creating a company holiday must advance the revision fence");
   const holidayOnlyLeave = await callFunction("submitLeaveRequest", employee2.idToken, {
-    startDate: dateOffset(240), endDate: dateOffset(240), note: "Dzień ustawiony jako święto firmowe"
+    startDate: holidayTestDate, endDate: holidayTestDate, note: "Dzień ustawiony jako święto firmowe"
   });
   assert.equal(holidayOnlyLeave.status, 400);
   assert.equal(holidayOnlyLeave.body.error?.status, "INVALID_ARGUMENT");
   const updatedHoliday = resultOf(await callFunction("saveCompanyHoliday", adminToken, {
-    date: dateOffset(240), name: "Zaktualizowany dzień testowy"
+    date: holidayTestDate, name: "Zaktualizowany dzień testowy"
   }));
   assert.equal(updatedHoliday.status, "saved");
   assert.equal(await readHolidayRevision("demo-company"), initialHolidayRevision + 2,
@@ -625,7 +649,7 @@ test("Firebase emulator end-to-end employee, manager and admin workflow", async 
 
   // An employee cannot be reassigned while a request is pending.
   const reassignmentPending = resultOf(await callFunction("submitLeaveRequest", employeeToken, {
-    startDate: dateOffset(270), endDate: dateOffset(271), note: "Wniosek oczekujący przy zmianie kierownika"
+    startDate: workdayOffset(270), endDate: nextWorkday(workdayOffset(270)), note: "Wniosek oczekujący przy zmianie kierownika"
   }));
   assert.equal(reassignmentPending.status, "pending");
   // The annual limit must cover both already-used days and all pending requests.
