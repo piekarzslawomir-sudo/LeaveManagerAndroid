@@ -159,6 +159,38 @@ test("Firebase emulator end-to-end employee, manager and admin workflow", async 
   assert.equal(forbiddenQueue.status, 403);
   assert.equal(forbiddenQueue.body.error?.status, "PERMISSION_DENIED");
 
+  // Date validation must reject impossible dates, past dates, reversed ranges
+  // and requests longer than the documented 367-calendar-day maximum.
+  const warsawParts = new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Europe/Warsaw", year: "numeric", month: "2-digit", day: "2-digit"
+  }).formatToParts(new Date());
+  const warsawToday = `${warsawParts.find((part) => part.type === "year").value}-${warsawParts.find((part) => part.type === "month").value}-${warsawParts.find((part) => part.type === "day").value}`;
+  const dateOffset = (offset) => {
+    const date = new Date(`${warsawToday}T00:00:00.000Z`);
+    date.setUTCDate(date.getUTCDate() + offset);
+    return date.toISOString().slice(0, 10);
+  };
+  const impossibleDate = await callFunction("submitLeaveRequest", employeeToken, {
+    startDate: "2027-02-29", endDate: "2027-03-01", note: "Nieistniejąca data"
+  });
+  assert.equal(impossibleDate.status, 400);
+  assert.equal(impossibleDate.body.error?.status, "INVALID_ARGUMENT");
+  const pastDate = await callFunction("submitLeaveRequest", employeeToken, {
+    startDate: dateOffset(-1), endDate: dateOffset(-1), note: "Data z przeszłości"
+  });
+  assert.equal(pastDate.status, 400);
+  assert.equal(pastDate.body.error?.status, "INVALID_ARGUMENT");
+  const reversedRange = await callFunction("submitLeaveRequest", employeeToken, {
+    startDate: dateOffset(2), endDate: dateOffset(1), note: "Odwrócony zakres"
+  });
+  assert.equal(reversedRange.status, 400);
+  assert.equal(reversedRange.body.error?.status, "INVALID_ARGUMENT");
+  const excessiveRange = await callFunction("submitLeaveRequest", employeeToken, {
+    startDate: dateOffset(1), endDate: dateOffset(368), note: "Zakres dłuższy niż 367 dni"
+  });
+  assert.equal(excessiveRange.status, 400);
+  assert.equal(excessiveRange.body.error?.status, "INVALID_ARGUMENT");
+
   const submitted = resultOf(await callFunction("submitLeaveRequest", employeeToken, {
     startDate: "2027-01-18",
     endDate: "2027-01-19",
