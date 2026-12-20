@@ -647,6 +647,30 @@ test("Firebase emulator end-to-end employee, manager and admin workflow", async 
   assert.equal(crossCompanyDeactivation.status, 403);
   assert.equal(crossCompanyDeactivation.body.error?.status, "PERMISSION_DENIED");
 
+  // Profile edits and account activation share a per-employee lock because
+  // Firebase Auth and Firestore cannot be updated in one atomic transaction.
+  const employeeAdminLockPath = `employeeAdminLocks/${encodeURIComponent(employee2.uid)}`;
+  const heldEmployeeAdminLock = await firestoreRequest("PATCH", employeeAdminLockPath, "owner", {
+    fields: {
+      token: { stringValue: "emulator-held-lock" },
+      lockedAtMs: { integerValue: String(Date.now()) }
+    }
+  });
+  assert.equal(heldEmployeeAdminLock.status, 200);
+  const blockedProfileEdit = await callFunction("saveEmployeeProfile", adminToken, {
+    uid: employee2.uid, displayName: "Jan Zablokowany", department: "Produkcja",
+    managerUid: manager.uid, role: "employee", annualLimit: 26
+  });
+  assert.equal(blockedProfileEdit.status, 409);
+  assert.equal(blockedProfileEdit.body.error?.status, "ABORTED");
+  const blockedAccountActivation = await callFunction("setEmployeeActive", adminToken, {
+    uid: employee2.uid, active: false
+  });
+  assert.equal(blockedAccountActivation.status, 409);
+  assert.equal(blockedAccountActivation.body.error?.status, "ABORTED");
+  const releasedEmployeeAdminLock = await firestoreRequest("DELETE", employeeAdminLockPath, "owner");
+  assert.equal(releasedEmployeeAdminLock.status, 200);
+
   // An employee cannot be reassigned while a request is pending.
   const reassignmentPending = resultOf(await callFunction("submitLeaveRequest", employeeToken, {
     startDate: workdayOffset(270), endDate: nextWorkday(workdayOffset(270)), note: "Wniosek oczekujący przy zmianie kierownika"
