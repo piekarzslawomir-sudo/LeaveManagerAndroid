@@ -18,25 +18,57 @@ internal object FcmTokenLifecycle {
     private val loggingOut = mutableSetOf<String>()
     private val pendingRegistrations = mutableMapOf<String, MutableSet<Task<HttpsCallableResult>>>()
 
-    fun register(uid: String, token: String): Task<HttpsCallableResult>? = synchronized(lock) {
-        if (token.isBlank() || loggingOut.contains(uid) ||
-            FirebaseAuth.getInstance().currentUser?.uid != uid
-        ) return@synchronized null
+    fun register(uid: String, token: String): Task<HttpsCallableResult>? {
+        val completion = TaskCompletionSource<HttpsCallableResult>()
+        val reserved = synchronized(lock) {
+            if (token.isBlank() || loggingOut.contains(uid) ||
+                FirebaseAuth.getInstance().currentUser?.uid != uid
+            ) {
+                false
+            } else {
+                // Reserve the operation before releasing the lock. Logout takes
+                // its pending snapshot under the same lock, so it cannot race
+                // past a registration that has not reached Firebase yet.
+                pendingRegistrations.getOrPut(uid) { mutableSetOf() }.add(completion.task)
+                true
+            }
+        }
+        if (!reserved) return null
 
-        val task = FirebaseFunctions.getInstance("europe-west1")
-            .getHttpsCallable("registerFcmToken")
-            .call(mapOf("token" to token))
-        val tasks = pendingRegistrations.getOrPut(uid) { mutableSetOf() }
-        tasks.add(task)
-        task.addOnCompleteListener {
+        completion.task.addOnCompleteListener {
             synchronized(lock) {
                 pendingRegistrations[uid]?.let { pending ->
-                    pending.remove(task)
+                    pending.remove(completion.task)
                     if (pending.isEmpty()) pendingRegistrations.remove(uid)
                 }
             }
         }
-        task
+
+        // Do not hold the lifecycle monitor while calling Firebase. A callable
+        // setup failure is represented by the reserved task just like an
+        // asynchronous Firebase failure, so waiters are always released.
+        try {
+            FirebaseFunctions.getInstance("europe-west1")
+                .getHttpsCallable("registerFcmToken")
+                .call(mapOf("token" to token))
+                .addOnCompleteListener { result ->
+                    if (result.isSuccessful) {
+                        completion.trySetResult(result.result)
+                    } else {
+                        completion.trySetException(
+                            result.exception ?: IllegalStateException("Nie udało się zarejestrować tokenu FCM.")
+                        )
+                    }
+                }
+        } catch (error: Exception) {
+            completion.trySetException(error)
+            android.util.Log.w(
+                "LeaveManager",
+                "Nie udało się rozpocząć rejestracji tokenu FCM.",
+                error
+            )
+        }
+        return completion.task
     }
 
     fun beginLogout(uid: String) {
