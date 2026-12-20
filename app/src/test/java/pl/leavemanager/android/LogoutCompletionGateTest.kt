@@ -50,6 +50,15 @@ class LogoutCompletionGateTest {
     }
 
     @Test
+    fun unregisterCanOnlyBeStartedOnce() {
+        val gate = LogoutCompletionGate()
+
+        assertTrue(gate.tryStartUnregister())
+        assertFalse(gate.tryStartUnregister())
+        assertEquals(LogoutTimeoutDecision.WAIT_FOR_UNREGISTER, gate.onTimeout())
+    }
+
+    @Test
     fun timeoutAfterUnregisterStartsKeepsLifecycleBlockedUntilCompensation() {
         val gate = LogoutCompletionGate()
         assertTrue(gate.tryStartUnregister())
