@@ -207,13 +207,16 @@ export const submitLeaveRequest = onCall(async (request) => {
   const auditRef = db.collection("auditLogs").doc();
 
   const result = await db.runTransaction(async (transaction) => {
-    const [employeeSnap, balanceSnap, requestsSnap, holidaysSnap] = await Promise.all([
+    const [employeeSnap, balanceSnap, requestsSnap, holidaysSnap, holidayLockSnap] = await Promise.all([
       transaction.get(employeeRef),
       transaction.get(balanceRef),
       transaction.get(requestsQuery),
       transaction.get(holidaysQuery),
       transaction.get(holidayLockRef)
     ]);
+    // Reading the revision fence in this transaction is essential: a holiday
+    // edit increments this document and forces a retry with a fresh holiday set.
+    void holidayLockSnap;
 
     if (!employeeSnap.exists || employeeSnap.data()?.companyId !== user.companyId || employeeSnap.data()?.active !== true) {
       throw new HttpsError("failed-precondition", "Profil pracownika jest nieaktywny lub nieprawidłowy.");
