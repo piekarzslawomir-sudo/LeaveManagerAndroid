@@ -5,6 +5,20 @@ plugins {
     id("com.google.gms.google-services")
 }
 val firebaseEmulatorHost = (project.findProperty("firebaseEmulatorHost") as String?) ?: "10.0.2.2"
+val releaseSigningValues = listOf(
+    providers.environmentVariable("LEAVEMANAGER_KEYSTORE_PATH").orNull,
+    providers.environmentVariable("LEAVEMANAGER_KEYSTORE_PASSWORD").orNull,
+    providers.environmentVariable("LEAVEMANAGER_KEY_ALIAS").orNull,
+    providers.environmentVariable("LEAVEMANAGER_KEY_PASSWORD").orNull
+)
+val hasAnyReleaseSigningValue = releaseSigningValues.any { !it.isNullOrBlank() }
+val hasCompleteReleaseSigningValues = releaseSigningValues.all { !it.isNullOrBlank() }
+if (hasAnyReleaseSigningValue && !hasCompleteReleaseSigningValues) {
+    throw GradleException("Do podpisania release ustaw wszystkie zmienne LEAVEMANAGER_KEYSTORE_PATH, LEAVEMANAGER_KEYSTORE_PASSWORD, LEAVEMANAGER_KEY_ALIAS i LEAVEMANAGER_KEY_PASSWORD.")
+}
+if (hasCompleteReleaseSigningValues && !file(releaseSigningValues[0]!!).isFile) {
+    throw GradleException("Nie znaleziono pliku keystore wskazanego przez LEAVEMANAGER_KEYSTORE_PATH.")
+}
 
 android {
     namespace = "pl.leavemanager.android"
@@ -17,11 +31,28 @@ android {
         versionName = "0.1.0"
         buildConfigField("String", "FIREBASE_EMULATOR_HOST", "\"$firebaseEmulatorHost\"")
     }
+    signingConfigs {
+        if (hasCompleteReleaseSigningValues) {
+            create("release") {
+                storeFile = file(releaseSigningValues[0]!!)
+                storePassword = releaseSigningValues[1]
+                keyAlias = releaseSigningValues[2]
+                keyPassword = releaseSigningValues[3]
+            }
+        }
+    }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
     }
     kotlinOptions { jvmTarget = "17" }
+    buildTypes {
+        getByName("release") {
+            if (hasCompleteReleaseSigningValues) {
+                signingConfig = signingConfigs.getByName("release")
+            }
+        }
+    }
     buildFeatures {
         compose = true
         buildConfig = true

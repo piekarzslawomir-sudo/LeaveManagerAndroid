@@ -117,6 +117,23 @@ GitHub Actions uruchamia testy jednostkowe i buduje `app-debug.apk` po zmianach 
 [GitHub Actions](https://github.com/piekarzslawomir-sudo/LeaveManagerAndroid/actions).
 
 
+## Podpisywanie wersji release
+
+Workflow Android zawsze kompiluje wariant release, ale bez klucza podpisującego wynik jest niepodpisany i nie nadaje się do instalacji jako wydanie produkcyjne. Aby automatycznie uzyskać podpisany APK:
+
+1. W bezpiecznym miejscu wygeneruj własny, trwały klucz (nie na runnerze CI):
+   `keytool -genkeypair -v -keystore leavemanager-release.jks -keyalg RSA -keysize 4096 -validity 10000 -alias leavemanager`.
+2. Zachowaj kopię zapasową pliku keystore i haseł w menedżerze haseł. Utrata klucza uniemożliwi aktualizowanie aplikacji podpisanej tym kluczem.
+3. W ustawieniach repozytorium GitHub dodaj sekrety:
+   - `ANDROID_KEYSTORE_BASE64` – zawartość pliku JKS zakodowana Base64 (PowerShell: `[Convert]::ToBase64String([IO.File]::ReadAllBytes("leavemanager-release.jks"))`; Bash: `base64 -w 0 leavemanager-release.jks`).
+   - `ANDROID_KEYSTORE_PASSWORD` – hasło keystore.
+   - `ANDROID_KEY_ALIAS` – alias klucza (w przykładzie `leavemanager`).
+   - `ANDROID_KEY_PASSWORD` – hasło klucza.
+4. Uruchom workflow **Android build** ponownie. Przy komplecie sekretów opublikuje artefakt `LeaveManager-release`; bez sekretów nadal sprawdzi kompilację release, ale nie opublikuje niepodpisanego APK jako gotowego wydania.
+5. Nigdy nie commituj pliku JKS, haseł ani ich kopii do repozytorium. Klucz nie jest tworzony ani odzyskiwany przez CI.
+
+Wersja produkcyjna wymaga dodatkowo sprawdzenia konfiguracji Firebase Console, uprawnień konta serwisowego, testu na fizycznym urządzeniu i zatwierdzonego wdrożenia backendu. Workflow **Deploy Firebase (manual)** jest oddzielny i nie uruchamia się przy zwykłym pushu.
+
 ## Lokalny Firebase Emulator i konta testowe
 
 Debug APK jest skonfigurowany tak, aby łączyć się wyłącznie z lokalnymi emulatorami Auth, Firestore i Cloud Functions. Wariant release nie przełącza się na emulatory.
