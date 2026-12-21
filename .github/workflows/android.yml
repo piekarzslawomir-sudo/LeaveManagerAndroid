@@ -20,6 +20,12 @@ on:
       - "gradle.properties"
       - ".github/workflows/android.yml"
   workflow_dispatch:
+    inputs:
+      firebase_emulator_host:
+        description: "Adres IPv4 komputera w sieci lokalnej (dla telefonu); dla emulatora Android zostaw 10.0.2.2"
+        required: false
+        type: string
+        default: "10.0.2.2"
 
 permissions:
   contents: read
@@ -40,7 +46,14 @@ jobs:
         with:
           gradle-version: '8.9'
       - name: Run Android lint, debug unit tests and build debug APK
-        run: gradle lintDebug testDebugUnitTest assembleDebug
+        env:
+          FIREBASE_EMULATOR_HOST: ${{ inputs.firebase_emulator_host || '10.0.2.2' }}
+        run: |
+          if [[ ! "$FIREBASE_EMULATOR_HOST" =~ ^[A-Za-z0-9.-]+$ ]]; then
+            echo "Podaj sam adres IP lub nazwę hosta, bez protokołu i portu."
+            exit 1
+          fi
+          gradle lintDebug testDebugUnitTest assembleDebug -PfirebaseEmulatorHost="$FIREBASE_EMULATOR_HOST"
       - name: Prepare optional Android release signing
         id: prepare-release-signing
         env:

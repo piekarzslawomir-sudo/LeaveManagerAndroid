@@ -150,6 +150,25 @@ Debug APK jest skonfigurowany tak, aby łączyć się wyłącznie z lokalnymi em
    Na Windows użyj `gradlew.bat installDebug -PfirebaseEmulatorHost=10.0.2.2`.
    Dla fizycznego telefonu podaj adres IP komputera w lokalnej sieci zamiast `10.0.2.2` i zezwól na połączenia z portów emulatorów.
 
+### Uruchomienie debug APK na fizycznym telefonie (testowe konto administratora)
+
+Ważne: konta `@leavemanager.test` istnieją wyłącznie w lokalnym Firebase Emulator Suite na Twoim komputerze. APK z domyślnego builda GitHub używa `10.0.2.2`, które działa tylko w emulatorze Android, a nie na fizycznym telefonie. Dlatego telefon musi dostać osobny debug APK skonfigurowany z adresem IPv4 komputera.
+
+1. Połącz telefon i komputer z tą samą prywatną siecią Wi-Fi. Na komputerze Windows uruchom `ipconfig` i odczytaj adres IPv4 karty Wi-Fi (np. `192.168.1.25`). Nie używaj adresu bramy ani `127.0.0.1`.
+2. Uruchom emulatory z katalogu repozytorium: `firebase emulators:start --project leavemanager-a31a2 --only auth,firestore,functions`. Konfiguracja emulatorów nasłuchuje na interfejsach sieciowych, aby telefon mógł się połączyć.
+3. W drugim terminalu PowerShell uruchom seed:
+   ```powershell
+   $env:GCLOUD_PROJECT="leavemanager-a31a2"
+   $env:FIREBASE_AUTH_EMULATOR_HOST="127.0.0.1:9099"
+   $env:FIRESTORE_EMULATOR_HOST="127.0.0.1:8080"
+   npm --prefix functions run seed:emulator
+   ```
+4. W GitHub Actions otwórz workflow **Android build**, wybierz **Run workflow** i w polu `firebase_emulator_host` wpisz IPv4 komputera, bez portu, np. `192.168.1.25`. Pobierz artefakt `LeaveManager-debug` z tego uruchomienia i zainstaluj go na telefonie.
+5. Jeśli Windows Firewall zapyta o dostęp, zezwól na połączenia przychodzące dla Firebase Emulator Suite wyłącznie w profilu sieci prywatnej. Jeśli nie zapyta, dodaj reguły TCP dla portów `9099`, `8080` i `5001` ograniczone do sieci prywatnej/LAN.
+6. Zaloguj się danymi: `admin@leavemanager.test` / `TestOnly-2026!`.
+
+Nie wystawiaj portów emulatorów do Internetu ani nie przekierowuj ich na routerze. Telefon i komputer muszą być w tej samej zaufanej sieci. Po zakończeniu testów zatrzymaj emulatory. Gdy adres IP komputera się zmieni, zbuduj APK ponownie z nowym adresem.
+
 ### Konta demonstracyjne
 
 Seed tworzy/odświeża 7 kont w emulatorze Auth: administratora, dwóch kierowników, dwóch pracowników w firmie demonstracyjnej, pracownika w odizolowanej drugiej firmie oraz konto z niezweryfikowanym adresem do testów odmowy dostępu. Dodaje też profile, salda oraz przykładowy oczekujący wniosek.
