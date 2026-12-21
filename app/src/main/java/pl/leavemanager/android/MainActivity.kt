@@ -126,22 +126,6 @@ fun LeaveManagerApp() {
         val finishLogout = {
             if (completionGate.tryClaimCompletion()) completeLogout()
         }
-        // If FCM cannot provide the device token, do not sign out: without the
-        // token the server-side device registration cannot be removed safely.
-        // Wait for registrations already in flight, then keep the session alive.
-        val keepSessionAfterTokenLookupFailure = {
-            FcmTokenLifecycle.awaitPendingRegistrations(sessionUid).addOnCompleteListener {
-                if (auth.currentUser?.uid != sessionUid) {
-                    finishLogout()
-                } else if (completionGate.tryFinishWithoutUnregister()) {
-                    handler.removeCallbacks(timeout)
-                    FcmTokenLifecycle.endLogout(sessionUid)
-                    message = "Nie udało się pobrać tokenu powiadomień. Pozostałeś zalogowany — sprawdź połączenie i spróbuj ponownie."
-                    messageIsError = true
-                    roleError = null
-                }
-            }
-        }
         timeout = Runnable {
             when (completionGate.onTimeout()) {
                 LogoutTimeoutDecision.ABORT_BEFORE_UNREGISTER -> {
@@ -169,6 +153,22 @@ fun LeaveManagerApp() {
             return
         }
 
+        // If FCM cannot provide the device token, do not sign out: without the
+        // token the server-side device registration cannot be removed safely.
+        // Wait for registrations already in flight, then keep the session alive.
+        val keepSessionAfterTokenLookupFailure = {
+            FcmTokenLifecycle.awaitPendingRegistrations(sessionUid).addOnCompleteListener {
+                if (auth.currentUser?.uid != sessionUid) {
+                    finishLogout()
+                } else if (completionGate.tryFinishWithoutUnregister()) {
+                    handler.removeCallbacks(timeout)
+                    FcmTokenLifecycle.endLogout(sessionUid)
+                    message = "Nie udało się pobrać tokenu powiadomień. Pozostałeś zalogowany — sprawdź połączenie i spróbuj ponownie."
+                    messageIsError = true
+                    roleError = null
+                }
+            }
+        }
         FirebaseMessaging.getInstance().token
             .addOnSuccessListener { token ->
                 // The timeout may have abandoned this attempt. Do not start a
