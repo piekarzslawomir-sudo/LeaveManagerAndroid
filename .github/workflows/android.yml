@@ -42,6 +42,7 @@ jobs:
       - name: Run Android lint, debug unit tests and build debug APK
         run: gradle lintDebug testDebugUnitTest assembleDebug
       - name: Prepare optional Android release signing
+        id: prepare-release-signing
         env:
           ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
           ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
@@ -55,6 +56,7 @@ jobs:
             if [ -n "$value" ]; then present=$((present + 1)); else missing=$((missing + 1)); fi
           done
           if [ "$present" -eq 0 ]; then
+            echo "enabled=false" >> "$GITHUB_OUTPUT"
             echo "Release signing secrets are not configured; assembleRelease will verify an unsigned build."
           elif [ "$missing" -ne 0 ]; then
             echo "Release signing is partially configured. Set all four Android signing secrets."
@@ -67,11 +69,12 @@ jobs:
             echo "LEAVEMANAGER_KEYSTORE_PASSWORD=$ANDROID_KEYSTORE_PASSWORD" >> "$GITHUB_ENV"
             echo "LEAVEMANAGER_KEY_ALIAS=$ANDROID_KEY_ALIAS" >> "$GITHUB_ENV"
             echo "LEAVEMANAGER_KEY_PASSWORD=$ANDROID_KEY_PASSWORD" >> "$GITHUB_ENV"
+            echo "enabled=true" >> "$GITHUB_OUTPUT"
           fi
       - name: Verify production release build
         run: gradle assembleRelease
       - name: Upload signed release APK
-        if: ${{ env.LEAVEMANAGER_KEYSTORE_PATH != '' }}
+        if: ${{ steps.prepare-release-signing.outputs.enabled == 'true' }}
         uses: actions/upload-artifact@v4
         with:
           name: LeaveManager-release
