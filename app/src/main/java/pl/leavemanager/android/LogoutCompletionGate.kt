@@ -35,6 +35,15 @@ internal class LogoutCompletionGate {
 
     fun isCompleted(): Boolean = synchronized(lock) { completed }
 
+    fun tryFinishWithoutUnregister(): Boolean = synchronized(lock) {
+        if (completed || unregisterStarted) {
+            false
+        } else {
+            completed = true
+            true
+        }
+    }
+
     fun tryStartUnregister(): Boolean = synchronized(lock) {
         if (completed || unregisterStarted) {
             false

@@ -126,6 +126,22 @@ fun LeaveManagerApp() {
         val finishLogout = {
             if (completionGate.tryClaimCompletion()) completeLogout()
         }
+        // If FCM cannot provide the device token, do not sign out: without the
+        // token the server-side device registration cannot be removed safely.
+        // Wait for registrations already in flight, then keep the session alive.
+        val keepSessionAfterTokenLookupFailure = {
+            FcmTokenLifecycle.awaitPendingRegistrations(sessionUid).addOnCompleteListener {
+                if (auth.currentUser?.uid != sessionUid) {
+                    finishLogout()
+                } else if (completionGate.tryFinishWithoutUnregister()) {
+                    handler.removeCallbacks(timeout)
+                    FcmTokenLifecycle.endLogout(sessionUid)
+                    message = "Nie udało się pobrać tokenu powiadomień. Pozostałeś zalogowany — sprawdź połączenie i spróbuj ponownie."
+                    messageIsError = true
+                    roleError = null
+                }
+            }
+        }
         timeout = Runnable {
             when (completionGate.onTimeout()) {
                 LogoutTimeoutDecision.ABORT_BEFORE_UNREGISTER -> {
@@ -159,9 +175,11 @@ fun LeaveManagerApp() {
                 // late unregister after the UI has already reported failure.
                 if (completionGate.isCompleted()) return@addOnSuccessListener
                 // A delayed token callback must not unregister a newer account's device.
-                if (auth.currentUser?.uid != sessionUid || token.isBlank()) {
+                if (auth.currentUser?.uid != sessionUid) {
                     FcmTokenLifecycle.awaitPendingRegistrations(sessionUid)
                         .addOnCompleteListener { finishLogout() }
+                } else if (token.isBlank()) {
+                    keepSessionAfterTokenLookupFailure()
                 } else {
                     // This transition is atomic with timeout handling. If the
                     // timeout already won, do not start a late unregister.
@@ -205,8 +223,7 @@ fun LeaveManagerApp() {
             }
             .addOnFailureListener {
                 if (completionGate.isCompleted()) return@addOnFailureListener
-                FcmTokenLifecycle.awaitPendingRegistrations(sessionUid)
-                    .addOnCompleteListener { finishLogout() }
+                keepSessionAfterTokenLookupFailure()
             }
     }
 

@@ -41,6 +41,25 @@ class LogoutCompletionGateTest {
     }
 
     @Test
+    fun tokenLookupFailureKeepsSessionAndDoesNotStartUnregister() {
+        val gate = LogoutCompletionGate()
+
+        assertTrue(gate.tryFinishWithoutUnregister())
+        assertFalse(gate.tryStartUnregister())
+        assertFalse(gate.tryFinishWithoutUnregister())
+        assertEquals(LogoutTimeoutDecision.ALREADY_COMPLETED, gate.onTimeout())
+    }
+
+    @Test
+    fun timeoutWinsOverLateTokenLookupFailure() {
+        val gate = LogoutCompletionGate()
+
+        assertEquals(LogoutTimeoutDecision.ABORT_BEFORE_UNREGISTER, gate.onTimeout())
+        assertFalse(gate.tryFinishWithoutUnregister())
+        assertFalse(gate.tryStartUnregister())
+    }
+
+    @Test
     fun timeoutBeforeUnregisterReleasesLifecycleWithoutStartingUnregister() {
         val gate = LogoutCompletionGate()
 
